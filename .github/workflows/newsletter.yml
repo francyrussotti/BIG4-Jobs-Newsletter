@@ -2,19 +2,20 @@ name: 📰 Big4 Job Newsletter
 
 on:
   schedule:
-    # La pianificazione di GitHub NON è puntuale: nelle ore di punta parte con
-    # ore di ritardo (a ottobre 2026 il cron delle 05:30 UTC partiva tra le 09:30
-    # e le 13:30 UTC). Per questo ci sono più orari di riserva, anticipati e
-    # non allo scoccare dell'ora (i minuti :00 e :30 sono i più congestionati):
-    # la prima run che parte invia la newsletter, le successive vedono
-    # "ultimo_invio" = oggi in seen_jobs.json e si fermano subito.
+    # La pianificazione di GitHub NON è puntuale: a novembre 2026 il cron delle
+    # 03:07 UTC partiva tra le 11:00 e le 13:30 UTC, il 1/12 alle 20:48 UTC.
+    # L'avvio principale è il Worker Cloudflare in cloudflare/ (07:35 italiane →
+    # workflow_dispatch, parte in pochi secondi; lo script invia alle 08:30).
+    # Questi orari sono solo riserva, fissati DOPO le 08:30 così non possono
+    # anticipare l'invio. La prima run che invia aggiorna "ultimo_invio" in
+    # seen_jobs.json e le successive si fermano subito. Una run del cron
+    # partita prima delle 04:00 italiane è un ritardatario del giorno prima
+    # e si ferma da sola.
     # Orari in UTC (GitHub non gestisce l'ora legale):
-    #   03:07 UTC = 04:07 ora solare / 05:07 ora legale
-    #   04:07 UTC = 05:07 ora solare / 06:07 ora legale
-    #   05:07 UTC = 06:07 ora solare / 07:07 ora legale
-    - cron: "7 3 * * *"
-    - cron: "7 4 * * *"
-    - cron: "7 5 * * *"
+    #   07:37 UTC = 08:37 ora solare / 09:37 ora legale
+    #   08:37 UTC = 09:37 ora solare / 10:37 ora legale
+    - cron: "37 7 * * *"
+    - cron: "37 8 * * *"
   # Avvio manuale da GitHub, oppure da un servizio esterno all'orario esatto
   # (POST /repos/<owner>/<repo>/actions/workflows/newsletter.yml/dispatches).
   workflow_dispatch:
@@ -37,8 +38,8 @@ jobs:
   newsletter:
     runs-on: ubuntu-latest
     # Se un sito resta appeso, la run si ferma (il default di GitHub è 6 ore).
-    # Una run normale dura pochi minuti.
-    timeout-minutes: 50
+    # Raccolta ~30 min + attesa fino alle 08:30 (max 70 min).
+    timeout-minutes: 120
     steps:
       - name: Checkout repo
         uses: actions/checkout@v6
@@ -78,7 +79,7 @@ jobs:
         run: ls -la
       - name: Run newsletter script
         # Limite più basso di quello del job: resta tempo per il commit dello storico
-        timeout-minutes: 40
+        timeout-minutes: 110
         env:
           GMAIL_MITTENTE: ${{ secrets.GMAIL_MITTENTE }}
           GMAIL_PASSWORD: ${{ secrets.GMAIL_PASSWORD }}
