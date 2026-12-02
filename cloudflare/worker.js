@@ -1,4 +1,5 @@
-// Avvia la newsletter all'orario esatto. La pianificazione di GitHub Actions
+// Avvia la newsletter alle 07:35 italiane; lo script raccoglie le offerte
+// (~25-30 min) e invia alle 08:30 in punto. La pianificazione di GitHub Actions
 // arriva con 8-18 ore di ritardo; un workflow_dispatch parte invece in pochi
 // secondi. Il cron del workflow resta come riserva: la prima run che parte
 // invia, le altre trovano "ultimo_invio" = oggi e si fermano.
@@ -38,8 +39,25 @@ async function avvia(env) {
   throw new Error(`dispatch fallito: ${ultimo}`);
 }
 
+// I cron di Cloudflare sono in UTC: ogni orario è pianificato sia per l'ora
+// solare sia per quella legale, e si avvia solo quello che in Italia cade
+// all'ora giusta. cron → ora italiana attesa (07:35 avvio, 08:05 riserva se
+// il primo dispatch è fallito; se la newsletter è già partita si ferma subito).
+const TURNI = { "35 5 * * *": 7, "35 6 * * *": 7, "5 6 * * *": 8, "5 7 * * *": 8 };
+
+function oraItalia(ms) {
+  return Number(new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Rome", hour: "2-digit", hourCycle: "h23",
+  }).format(new Date(ms)));
+}
+
 export default {
   async scheduled(event, env, ctx) {
+    const ora = oraItalia(event.scheduledTime);
+    if (ora !== TURNI[event.cron]) {
+      console.log(`cron ${event.cron}: in Italia sono le ${ora}, non è il turno giusto`);
+      return;
+    }
     await avvia(env);
   },
   // Nessun endpoint pubblico: nessuno può avviare la newsletter dall'esterno.

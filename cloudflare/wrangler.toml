@@ -3,11 +3,12 @@ main = "worker.js"
 compatibility_date = "2026-11-01"
 workers_dev = false
 
-# Orari in UTC (Cloudflare, come GitHub, non gestisce l'ora legale):
-#   04:07 UTC = 05:07 ora solare / 06:07 ora legale
-#   05:37 UTC = 06:37 ora solare / 07:37 ora legale (riserva se il primo dispatch fallisce)
+# Orari in UTC (Cloudflare non gestisce l'ora legale): ogni orario c'è due
+# volte, il Worker avvia solo quello che in Italia cade all'ora giusta.
+#   05:35 / 06:35 UTC → 07:35 italiane (avvio; invio alle 08:30)
+#   06:05 / 07:05 UTC → 08:05 italiane (riserva)
 [triggers]
-crons = ["7 4 * * *", "37 5 * * *"]
+crons = ["35 5 * * *", "35 6 * * *", "5 6 * * *", "5 7 * * *"]
 
 # Secret (non va nel repo):
 #   npx wrangler secret put GITHUB_TOKEN

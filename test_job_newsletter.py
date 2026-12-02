@@ -700,6 +700,24 @@ class TestMain(ConFileTemporaneo):
             dati = self.esegui("ok")
         self.assertEqual(dati["ultimo_invio"], "2026-12-02")
 
+    def test_attende_le_8_30(self):
+        with mock.patch.object(jn, "ora_italia", return_value=jn.datetime(2026, 12, 3, 8, 2)), \
+             mock.patch.object(jn.time, "sleep") as dorme:
+            jn.attendi_orario_invio()
+        dorme.assert_called_once_with(28 * 60)
+
+    def test_dopo_le_8_30_invia_subito(self):
+        with mock.patch.object(jn, "ora_italia", return_value=jn.datetime(2026, 12, 3, 12, 5)), \
+             mock.patch.object(jn.time, "sleep") as dorme:
+            jn.attendi_orario_invio()
+        dorme.assert_not_called()
+
+    def test_troppo_presto_non_resta_appesa(self):
+        with mock.patch.object(jn, "ora_italia", return_value=jn.datetime(2026, 12, 3, 5, 0)), \
+             mock.patch.object(jn.time, "sleep") as dorme:
+            jn.attendi_orario_invio()
+        dorme.assert_not_called()
+
     def test_forza_invia_di_nuovo(self):
         self.esegui("ok")
         with mock.patch.dict(os.environ, {"NEWSLETTER_FORZA": "true"}):

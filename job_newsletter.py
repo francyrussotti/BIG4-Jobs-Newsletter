@@ -240,12 +240,30 @@ def oggi_italia() -> str:
     """Data di oggi in Italia (AAAA-MM-GG)."""
     return ora_italia().strftime("%Y-%m-%d")
 
-# Il primo orario pianificato è le 03:07 UTC (04:07 ora solare, 05:07 legale):
-# una run del cron che parte prima delle 04:00 italiane è per forza una run del
-# giorno PRIMA arrivata con ore di ritardo. Se procedesse, vedrebbe una data
+# Nessun orario pianificato cade prima delle 04:00 italiane: una run del cron
+# che parte a quell'ora è per forza una run del giorno PRIMA arrivata con ore
+# di ritardo. Se procedesse, vedrebbe una data
 # nuova e manderebbe la newsletter di oggi a notte fonda con poche offerte
 # (successo il 2/12/2026: cron del 1/12 partito alle 00:42).
 ORA_MIN_CRON = 4
+
+# La newsletter deve ARRIVARE a quest'ora (italiana). Il Worker Cloudflare avvia
+# la run verso le 07:35; finita la raccolta (~25-30 min) lo script aspetta e
+# invia alle 08:30. Una run che finisce dopo, invia subito. L'attesa ha un
+# tetto: una run partita ore prima (es. avvio manuale) non resta appesa.
+ORARIO_INVIO = (8, 30)
+ATTESA_MAX_MIN = 70
+
+def attendi_orario_invio():
+    """Aspetta fino a ORARIO_INVIO se mancano al massimo ATTESA_MAX_MIN minuti."""
+    adesso = ora_italia()
+    obiettivo = adesso.replace(hour=ORARIO_INVIO[0], minute=ORARIO_INVIO[1],
+                               second=0, microsecond=0)
+    attesa = (obiettivo - adesso).total_seconds()
+    if 0 < attesa <= ATTESA_MAX_MIN * 60:
+        print(f"⏳ Raccolta finita alle {adesso:%H:%M}: invio alle "
+              f"{obiettivo:%H:%M} (attesa {attesa/60:.0f} min)")
+        time.sleep(attesa)
 
 def cron_fuori_orario() -> bool:
     """True se la run viene dal cron di GitHub ed è un ritardatario del giorno prima."""
@@ -2872,6 +2890,8 @@ def main():
 
     html, totale = genera_html(tutte_nuove, totale_trovate, problemi,
                                fonti=[n for n, _ in scrapers], nascoste=nascoste, avviate=avviate)
+    if not forza:
+        attendi_orario_invio()
     stato_invio  = invia_email(html, totale)
 
     # Le offerte si segnano come "viste" SOLO se l'email è partita: se l'invio
