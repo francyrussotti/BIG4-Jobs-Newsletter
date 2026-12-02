@@ -675,6 +675,31 @@ class TestMain(ConFileTemporaneo):
         invio.assert_not_called()
         ey.assert_not_called()
 
+    def test_cron_in_ritardo_dopo_mezzanotte_non_invia(self):
+        notte = jn.datetime(2026, 12, 2, 0, 42)
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule"}), \
+             mock.patch.object(jn, "ora_italia", return_value=notte), \
+             mock.patch.object(jn, "invia_email") as invio, \
+             mock.patch.object(jn, "scrape_ey") as ey:
+            jn.main()
+        invio.assert_not_called()
+        ey.assert_not_called()
+
+    def test_cron_in_orario_invia(self):
+        mattina = jn.datetime(2026, 12, 2, 5, 7)
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule"}), \
+             mock.patch.object(jn, "ora_italia", return_value=mattina):
+            dati = self.esegui("ok")
+        self.assertEqual(dati["ultimo_invio"], "2026-12-02")
+
+    def test_avvio_esterno_di_notte_invia(self):
+        # workflow_dispatch (trigger esterno o manuale) non è soggetto al limite
+        notte = jn.datetime(2026, 12, 2, 0, 42)
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch"}), \
+             mock.patch.object(jn, "ora_italia", return_value=notte):
+            dati = self.esegui("ok")
+        self.assertEqual(dati["ultimo_invio"], "2026-12-02")
+
     def test_forza_invia_di_nuovo(self):
         self.esegui("ok")
         with mock.patch.dict(os.environ, {"NEWSLETTER_FORZA": "true"}):

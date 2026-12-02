@@ -232,9 +232,25 @@ def carica_seen() -> tuple[set, list]:
     print(f"📂 Caricati {len(ids)} ID già visti da {SEEN_FILE} · storico: {len(storico)} run")
     return ids, storico
 
+def ora_italia() -> datetime:
+    """Data e ora in Italia, senza fuso: GitHub gira in UTC."""
+    return datetime.now(ZoneInfo("Europe/Rome")).replace(tzinfo=None)
+
 def oggi_italia() -> str:
-    """Data di oggi in Italia (AAAA-MM-GG): GitHub gira in UTC."""
-    return datetime.now(ZoneInfo("Europe/Rome")).strftime("%Y-%m-%d")
+    """Data di oggi in Italia (AAAA-MM-GG)."""
+    return ora_italia().strftime("%Y-%m-%d")
+
+# Il primo orario pianificato è le 03:07 UTC (04:07 ora solare, 05:07 legale):
+# una run del cron che parte prima delle 04:00 italiane è per forza una run del
+# giorno PRIMA arrivata con ore di ritardo. Se procedesse, vedrebbe una data
+# nuova e manderebbe la newsletter di oggi a notte fonda con poche offerte
+# (successo il 2/12/2026: cron del 1/12 partito alle 00:42).
+ORA_MIN_CRON = 4
+
+def cron_fuori_orario() -> bool:
+    """True se la run viene dal cron di GitHub ed è un ritardatario del giorno prima."""
+    return (os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+            and ora_italia().hour < ORA_MIN_CRON)
 
 def leggi_ultimo_invio():
     """Data (ora italiana) dell'ultima newsletter inviata con successo, o None."""
@@ -2450,7 +2466,7 @@ def genera_html(tutte, totale_trovate, problemi=None, fonti=None, nascoste=None,
     # Layout a tabelle con stili inline: è l'unico modo affidabile per
     # Gmail, Outlook e Apple Mail (niente flex, gradienti o ombre).
     esc      = html_lib.escape
-    oggi_str = _data_estesa(datetime.now())
+    oggi_str = _data_estesa(ora_italia())
     totale   = sum(len(v) for v in tutte.values())
     # Footer: aziende (senza ripetere il paese) e paesi coperti
     aziende = list(dict.fromkeys(_azienda(f) for f in (fonti or BRAND_COLORS.keys())))
@@ -2618,7 +2634,7 @@ def invia_email(html_body, totale):
     destinatari = list(dict.fromkeys(
         d.strip() for d in re.split(r"[,;\s]+", EMAIL_DESTINATARIO) if d.strip()))
 
-    oggetto = f"📰 Big4 Jobs {datetime.now():%d/%m/%Y} — {conta_offerte(totale)}"
+    oggetto = f"📰 Big4 Jobs {ora_italia():%d/%m/%Y} — {conta_offerte(totale)}"
 
     def messaggio(per):
         # Una mail separata per ogni destinatario, come le newsletter: nel
@@ -2741,7 +2757,7 @@ def elenco_fonti():
 
 def main():
     print(f"\n{'='*55}")
-    print(f"  BIG4 JOB NEWSLETTER  {datetime.now():%d/%m/%Y %H:%M}")
+    print(f"  BIG4 JOB NEWSLETTER  {ora_italia():%d/%m/%Y %H:%M} (ora italiana)")
     print(f"{'='*55}\n")
 
     try:
@@ -2761,6 +2777,11 @@ def main():
     forza = os.environ.get("NEWSLETTER_FORZA", "").strip().lower() in ("1", "true", "yes", "si", "sì")
     if not forza and leggi_ultimo_invio() == oggi_italia():
         print(f"✅ Newsletter di oggi ({oggi_italia()}) già inviata: niente da fare.")
+        return
+    if not forza and cron_fuori_orario():
+        print(f"⏭️  Run pianificata partita alle {ora_italia():%H:%M} (ora italiana): è un "
+              f"orario di ieri arrivato in ritardo. Niente invio, la newsletter di oggi "
+              f"partirà con l'avvio delle {ORA_MIN_CRON}:00 in poi.")
         return
 
     scrapers = elenco_fonti()

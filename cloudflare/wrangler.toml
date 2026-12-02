@@ -1,0 +1,13 @@
+name = "big4-newsletter-trigger"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+# Orari in UTC (Cloudflare, come GitHub, non gestisce l'ora legale):
+#   04:07 UTC = 05:07 ora solare / 06:07 ora legale
+#   05:37 UTC = 06:37 ora solare / 07:37 ora legale (riserva se il primo dispatch fallisce)
+[triggers]
+crons = ["7 4 * * *", "37 5 * * *"]
+
+# Secret (non va nel repo):
+#   npx wrangler secret put GITHUB_TOKEN

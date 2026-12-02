@@ -2,9 +2,12 @@ name: 📰 Big4 Job Newsletter
 
 on:
   schedule:
-    # La pianificazione di GitHub NON è puntuale: nelle ore di punta parte con
-    # ore di ritardo (a ottobre 2026 il cron delle 05:30 UTC partiva tra le 09:30
-    # e le 13:30 UTC). Per questo ci sono più orari di riserva, anticipati e
+    # La pianificazione di GitHub NON è puntuale: a novembre 2026 il cron delle
+    # 03:07 UTC partiva tra le 11:00 e le 13:30 UTC, il 1/12 alle 20:48 UTC.
+    # L'avvio principale è quindi il Worker Cloudflare in cloudflare/ (cron
+    # 04:07 UTC → workflow_dispatch, parte in pochi secondi); questi orari
+    # restano solo come riserva. Una run del cron partita prima delle 04:00
+    # italiane è un ritardatario del giorno prima e si ferma da sola. Per questo ci sono più orari di riserva, anticipati e
     # non allo scoccare dell'ora (i minuti :00 e :30 sono i più congestionati):
     # la prima run che parte invia la newsletter, le successive vedono
     # "ultimo_invio" = oggi in seen_jobs.json e si fermano subito.
