@@ -1,6 +1,6 @@
 # ============================================================
 #  📰 JOB NEWSLETTER — Big4 & consulting
-#  Paesi: Italia, Belgio, Lussemburgo, Irlanda, Paesi Bassi
+#  Paesi: Italia, Belgio, Lussemburgo, Irlanda (Paesi Bassi tolti l'8/12/2026)
 #  Aziende: EY | PwC | Deloitte | KPMG | Accenture | NTT DATA | Capgemini
 #           Roland Berger | Simon-Kucher | Oliver Wyman | Gartner | Grant Thornton
 #           Bip e Digital360 (solo Italia)
@@ -1472,78 +1472,6 @@ def scrape_deloitte_lussemburgo():
     return out
 
 # ============================================================
-# 🏢  PAESI BASSI — siti "werken bij" con l'elenco completo in JSON
-# ============================================================
-
-def scrape_deloitte_paesi_bassi():
-    """werkenbijdeloitte.nl carica tutte le offerte da /data/jobpostings.json."""
-    print("🔍 Deloitte Paesi Bassi (werkenbijdeloitte.nl)...")
-    base = "https://werkenbijdeloitte.nl"
-    dati = _json(http_get(f"{base}/data/jobpostings.json", timeout=40))
-    out, visti = [], set()
-    for j in dati if isinstance(dati, list) else []:
-        slug = j.get("slug") or ""
-        chiave = j.get("identifier") or slug
-        if not slug or chiave in visti:
-            continue
-        visti.add(chiave)
-        luogo = ""
-        for k in ("jobLocation", "city", "location", "addressLocality"):
-            v = j.get(k)
-            if isinstance(v, str) and v.strip():
-                luogo = v.strip()
-                break
-            if isinstance(v, dict):
-                luogo = (v.get("city") or v.get("addressLocality") or v.get("name") or "").strip()
-                if luogo:
-                    break
-        out.append({"titolo":   (j.get("name") or "N/D").strip(),
-                    "location": "Deloitte Paesi Bassi" + (f" · {luogo}" if luogo else ""),
-                    "url":      base + slug,
-                    "data":     (j.get("datePosted") or j.get("publishedAt") or "")[:10]})
-    print(f"   → {len(out)} offerte trovate")
-    return out
-
-def _testo_semplice(v):
-    if isinstance(v, dict):
-        v = ", ".join(x for x in v.values() if x)
-    return html_lib.unescape(re.sub(r"<[^>]+>", " ", str(v or ""))).strip()
-
-def scrape_kpmg_paesi_bassi():
-    """werkenbijkpmg.nl: indice di ricerca con tutte le vacature in /_lunr/vacancies."""
-    print("🔍 KPMG Paesi Bassi (werkenbijkpmg.nl)...")
-    base = "https://www.werkenbijkpmg.nl"
-    dati = _json(http_get(f"{base}/_lunr/vacancies", timeout=40))
-    out, visti = [], set()
-    for j in dati if isinstance(dati, list) else []:
-        titolo = _testo_semplice(j.get("title"))
-        if not titolo or not j.get("searchable"):        # voci di prova senza contenuto
-            continue
-        url = ""
-        for k in ("url", "path", "link", "alias", "href"):
-            if isinstance(j.get(k), str) and j[k].strip():
-                url = j[k].strip()
-                break
-        if not url:
-            m = re.search(r'href=["\'](/(?:en/)?(?:vacature|jobs?)/[^"\']+)', json.dumps(j))
-            url = m.group(1) if m else ""
-        if not url:
-            url = "/vacature/" + re.sub(r"[^a-z0-9]+", "-", titolo.lower()).strip("-")
-        if not url.startswith("http"):
-            url = base + url
-        if url in visti:
-            continue
-        visti.add(url)
-        m = re.search(r'datetime=["\\]*"?(\d{4}-\d{2}-\d{2})', str(j.get("created") or ""))
-        luogo = _testo_semplice(j.get("term_location"))
-        out.append({"titolo":   titolo,
-                    "location": "KPMG Paesi Bassi" + (f" · {luogo}" if luogo else ""),
-                    "url":      url,
-                    "data":     m.group(1) if m else ""})
-    print(f"   → {len(out)} offerte trovate")
-    return out
-
-# ============================================================
 # 🏢  WORKDAY generico (API CXS) — Deloitte Irlanda
 # ============================================================
 
@@ -2386,7 +2314,7 @@ BRAND_COLORS = {
     "Grant Thornton": ("#4f2d7f", "#ffffff"),
 }
 
-PAESI = ["Italia", "Belgio", "Lussemburgo", "Irlanda", "Paesi Bassi"]
+PAESI = ["Italia", "Belgio", "Lussemburgo", "Irlanda"]
 PAESI_TESTO = ", ".join(PAESI[:-1]) + " e " + PAESI[-1]
 
 def _azienda(fonte):
@@ -2727,18 +2655,6 @@ def elenco_fonti():
         ("Capgemini Irlanda",     f("scrape_capgemini", "Irlanda")),
         ("Grant Thornton Irlanda", f("scrape_grant_thornton_irlanda")),
         ("Gartner Irlanda",       f("scrape_gartner", "Irlanda")),
-        # Paesi Bassi
-        ("EY Paesi Bassi",        f("scrape_ey_experienced", "Paesi Bassi")),
-        ("PwC Paesi Bassi",       f("scrape_pwc_paese", "Paesi Bassi")),
-        ("Deloitte Paesi Bassi",  f("scrape_deloitte_paesi_bassi")),
-        ("KPMG Paesi Bassi",      f("scrape_kpmg_paesi_bassi")),
-        ("Accenture Paesi Bassi", f("scrape_accenture", "Paesi Bassi")),
-        ("NTT DATA Paesi Bassi",  f("scrape_nttdata_paese", "Paesi Bassi")),
-        ("Capgemini Paesi Bassi", f("scrape_capgemini", "Paesi Bassi")),
-        ("Roland Berger Paesi Bassi", f("scrape_roland_berger", "Paesi Bassi")),
-        ("Simon-Kucher Paesi Bassi",  f("scrape_simon_kucher", "Paesi Bassi")),
-        ("Oliver Wyman Paesi Bassi",  f("scrape_oliver_wyman", "Paesi Bassi")),
-        ("Gartner Paesi Bassi",   f("scrape_gartner", "Paesi Bassi")),
     ]
 
 def main():

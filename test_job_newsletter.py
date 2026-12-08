@@ -242,8 +242,8 @@ class TestNttData(unittest.TestCase):
 class TestNuoviPaesi(unittest.TestCase):
     def test_colori_e_nomi(self):
         self.assertEqual(jn.colore_marchio("Accenture Irlanda"), jn.BRAND_COLORS["Accenture"][0])
-        self.assertEqual(jn.colore_marchio("EY Paesi Bassi"), jn.BRAND_COLORS["EY"][0])
-        self.assertEqual(jn._azienda("NTT DATA Paesi Bassi"), "NTT DATA")
+        self.assertEqual(jn.colore_marchio("EY Irlanda"), jn.BRAND_COLORS["EY"][0])
+        self.assertEqual(jn._azienda("NTT DATA Irlanda"), "NTT DATA")
         self.assertEqual(jn._azienda("Digital360"), "Digital360")
 
     def test_successfactors_filtra_il_paese(self):
@@ -368,29 +368,6 @@ class TestPortaliNazionali(unittest.TestCase):
             out = jn._sf_csb("https://jobs.deloitte.lu", "Deloitte Lussemburgo", categoria=9826901)
         pw.assert_called_once()
         self.assertEqual(len(out), 1)
-
-    def test_kpmg_paesi_bassi(self):
-        dati = [{"title": "Test I am interested In", "searchable": None, "term_location": {"": ""}},
-                {"title": "Cyber Defense Manager", "searchable": "<h1>Cyber</h1>",
-                 "term_location": {"amstelveen": "Amstelveen", "utrecht": "Utrecht"},
-                 "created": '<time datetime="2026-10-20T12:21:34+01:00">di</time>'}]
-        with mock.patch.object(jn, "http_get", return_value=FintaRisposta(dati=dati)):
-            out = jn.scrape_kpmg_paesi_bassi()
-        self.assertEqual(len(out), 1)
-        self.assertEqual(out[0]["url"], "https://www.werkenbijkpmg.nl/vacature/cyber-defense-manager")
-        self.assertEqual(out[0]["location"], "KPMG Paesi Bassi · Amstelveen, Utrecht")
-        self.assertEqual(out[0]["data"], "2026-10-20")
-
-    def test_deloitte_paesi_bassi(self):
-        dati = [{"identifier": "a", "slug": "/vacature/senior-consultant-ref1/", "name": "Senior Consultant ",
-                 "datePosted": "2026-05-26T09:50:12.356Z", "locale": "nl"},
-                {"identifier": "a", "slug": "/en/vacancy/senior-consultant-ref1/", "name": "Senior Consultant",
-                 "locale": "en"}]
-        with mock.patch.object(jn, "http_get", return_value=FintaRisposta(dati=dati)):
-            out = jn.scrape_deloitte_paesi_bassi()
-        self.assertEqual(len(out), 1)
-        self.assertEqual(out[0]["url"], "https://werkenbijdeloitte.nl/vacature/senior-consultant-ref1/")
-        self.assertEqual(out[0]["data"], "2026-05-26")
 
 
 class TestRifiniture(unittest.TestCase):
@@ -633,7 +610,7 @@ class TestMain(ConFileTemporaneo):
             "scrape_pwc_paese", "scrape_deloitte", "scrape_deloitte_irlanda", "scrape_kpmg",
             "scrape_kpmg_belgio", "scrape_accenture", "scrape_nttdata", "scrape_nttdata_paese",
             "scrape_bip", "scrape_digital360", "scrape_capgemini", "scrape_kpmg_lussemburgo",
-            "scrape_deloitte_lussemburgo", "scrape_deloitte_paesi_bassi", "scrape_kpmg_paesi_bassi",
+            "scrape_deloitte_lussemburgo",
             "scrape_roland_berger", "scrape_simon_kucher", "scrape_oliver_wyman", "scrape_gartner",
             "scrape_grant_thornton_belgio", "scrape_grant_thornton_irlanda"]
 
