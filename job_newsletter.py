@@ -1660,7 +1660,9 @@ def _accenture_playwright(ITALIA_ID, LIMIT):
             browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
             ctx  = browser.new_context(user_agent=HEADERS["User-Agent"], locale="it-IT")
             page = ctx.new_page()
-            page.goto(ACCENTURE_BASE, wait_until="networkidle", timeout=45_000)
+            # Per la fetch basta l'origine della pagina: "networkidle" aspetta anche le risorse
+            # di terzi, e sui runner GitHub è andato in timeout (45 s) in tutte le verifiche dal 4/12/2026.
+            page.goto(ACCENTURE_BASE, wait_until="domcontentloaded", timeout=60_000)
             res = page.evaluate(JS, [ITALIA_ID, LIMIT])
             browser.close()
             if not isinstance(res, dict):
