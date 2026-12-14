@@ -1,7 +1,7 @@
 name: 🧪 Test
 
 # Test offline (nessuna rete, nessuna email): girano a ogni modifica del codice,
-# così un errore emerge prima della run delle 07:30.
+# così un errore emerge prima della run delle 07:15.
 on:
   push:
     paths: ["**.py", "requirements.txt", ".github/workflows/tests.yml"]

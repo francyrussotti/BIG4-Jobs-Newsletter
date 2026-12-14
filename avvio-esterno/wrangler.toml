@@ -1,0 +1,13 @@
+name = "big4-newsletter-timer"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+# UTC. Per ogni job: ora solare (UTC+1) e ora legale (UTC+2).
+# Il Worker avvia il workflow solo nel cron che cade all'ora italiana giusta.
+crons = [
+  "15 5 * * *",   # newsletter 07:15 italiane d'estate
+  "15 6 * * *",   # newsletter 07:15 italiane d'inverno
+  "17 13 * * *",  # verifica 15:17 italiane d'estate
+  "17 14 * * *",  # verifica 15:17 italiane d'inverno
+]
