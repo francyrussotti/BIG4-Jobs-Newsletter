@@ -1,24 +1,25 @@
-# Timer esterno (Cloudflare Worker)
+# Timer esterno (Cloudflare Worker `big4-newsletter-trigger`)
 
 Avvia i workflow con `workflow_dispatch` all'ora italiana esatta, perché il cron
-di GitHub Actions parte con ore di ritardo.
+di GitHub Actions parte con ore di ritardo. Un solo cron Cloudflare (`15 * * * *`,
+il piano Free ha 5 cron per account); il Worker sceglie in base all'ora italiana:
 
-| Workflow        | Ora italiana | Note                                   |
-|-----------------|--------------|----------------------------------------|
-| newsletter.yml  | 07:15        | in casella entro le 08:00 (25-35 min)  |
-| verifica.yml    | 15:17        | lontana dalla newsletter, niente 429   |
+| Ora italiana | Workflow        | Note                                         |
+|--------------|-----------------|----------------------------------------------|
+| 07:15        | newsletter.yml  | in casella entro le 08:00 (25-35 min)        |
+| 08:15        | newsletter.yml  | riserva: si ferma subito se già inviata      |
+| 15:15        | verifica.yml    | lontana dalla newsletter, niente 429         |
 
-I cron restano in `newsletter.yml` solo come riserva (06:37 e 07:37 UTC): se il
-Worker ha già fatto partire la newsletter, si fermano subito.
+I cron in `newsletter.yml` restano come ultima riserva.
 
-## Setup (una volta)
+## Setup
 
 1. GitHub → Settings → Developer settings → Fine-grained tokens → Generate:
    repository *solo* `BIG4-Jobs-Newsletter`, permesso **Actions: Read and write**.
    Scadenza: la più lunga possibile, e segnarsela.
 2. Deploy: `npx wrangler deploy` da questa cartella.
 3. Secret: `npx wrangler secret put GITHUB_TOKEN` (oppure dashboard Cloudflare →
-   Workers → big4-newsletter-timer → Settings → Variables and Secrets).
+   Workers → big4-newsletter-trigger → Settings → Variables and Secrets).
 
-Quando il token scade il Worker riceve 401: la newsletter parte lo stesso dal
-cron di riserva, ma in ritardo. Log: dashboard Cloudflare → Worker → Logs.
+Senza secret (o con token scaduto) il Worker fallisce in silenzio e la newsletter
+parte dal cron GitHub, con ore di ritardo. Log: dashboard Cloudflare → Worker → Logs.

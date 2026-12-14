@@ -6,7 +6,7 @@ name: 🔎 Verifica completezza fonti
 # fallisce e GitHub manda un'email "Run failed"; il dettaglio è nella
 # scheda Summary della run. Si può lanciare anche a mano.
 on:
-  # Avviata alle 15:17 italiane dal timer esterno (avvio-esterno/worker.js).
+  # Avviata alle 15:15 italiane dal timer esterno (avvio-esterno/worker.js).
   # Nessun cron GitHub: con il suo ritardo (dicembre 2026: cron delle 14:17 UTC
   # avviato alle 05-08 UTC del giorno dopo) si sovrapporrebbe alla newsletter
   # del mattino e provocherebbe 429 sui siti.
