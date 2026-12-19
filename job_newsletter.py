@@ -115,6 +115,9 @@ ETICHETTE_AREA = [
 # Copertura per fonte: {fonte: (raccolte, dichiarate)}.
 # La riempiono gli scraper che conoscono il totale dichiarato dal sito.
 COPERTURA = {}
+# Fonti per cui il portale ha risposto regolarmente dichiarando 0 offerte aperte
+# (es. Capgemini Irlanda, dicembre 2026): lo zero è reale, non uno scraper rotto.
+ZERO_DICHIARATO = set()
 
 def registra_copertura(fonte, raccolte, dichiarate):
     if dichiarate:
@@ -312,6 +315,8 @@ def health_check(conteggi: dict, nuove_per_fonte: dict, storico: list) -> list:
                    if isinstance(run.get("conteggi"), dict)
                    and isinstance(run["conteggi"].get(fonte), int) and run["conteggi"][fonte] > 0]
 
+        if trovate == 0 and fonte in ZERO_DICHIARATO:
+            continue        # il portale dichiara 0 offerte aperte: nessun problema
         if trovate == 0:
             # Fonti piccole (es. Capgemini Irlanda: 1 offerta) possono restare
             # davvero a zero: lì lo zero è solo da verificare, altrimenti la run
@@ -1665,69 +1670,23 @@ def scrape_accenture(paese="Italia"):
     return risultati
 
 # ============================================================
-# 🏢  NTT DATA ITALIA  —  requests + paginazione HTML classica
+# 🏢  NTT DATA ITALIA
 #
-#  Paginazione: /career/posizioni-aperte/page/N. Selettore: a.job-detail-link.
+#  NOTA (dicembre 2026): it.nttdata.com è stato chiuso. Rimanda a
+#  www.nttdata.com/it-it/careers, che non ha un elenco di offerte e linka solo
+#  il portale globale careers.nttdata.com: l'Italia si legge solo da lì, come
+#  gli altri paesi. Le offerte erano già prese da lì (ID "ntt-phenom:…"),
+#  quindi nessuna torna come nuova.
 # ============================================================
 
 def scrape_nttdata():
-    print("🔍 NTT DATA Italia...")
-    BASE = "https://it.nttdata.com/career/posizioni-aperte"
-    risultati = []
-    visti = set()
-
-    for page in range(1, MAX_PAGINE + 1):
-        url = f"{BASE}/page/{page}" if page > 1 else BASE
-        r = http_get(url)
-        if not r:
-            break
-        soup  = BeautifulSoup(r.text, "lxml")
-        cards = soup.select("a.job-detail-link")
-        if not cards:
-            break
-        nuovi = 0
-        for a in cards:
-            titolo_el = a.select_one(".is-h5")
-            loc_el    = a.select_one(".is-small")
-            href      = a.get("href", "")
-            if href and not href.startswith("http"):
-                href = "https://it.nttdata.com" + href
-            if href in visti:
-                continue
-            visti.add(href)
-            nuovi += 1
-            risultati.append({
-                "titolo":   titolo_el.get_text(strip=True) if titolo_el else "N/D",
-                "location": f"NTT DATA Italia · {loc_el.get_text(strip=True)}" if loc_el else "NTT DATA Italia",
-                "url":      href,
-                "data":     "",
-            })
-        if nuovi == 0:          # pagina ripetuta (oltre la fine) → stop
-            break
-        time.sleep(0.3)
-
-    # NOTA (ottobre 2026): it.nttdata.com mostra solo la consulenza. Le offerte
-    # italiane delle infrastrutture (ex NTT Ltd, es. Milano/Segrate) sono solo
-    # sul portale globale: si aggiungono quelle che non sono già nell'elenco
-    # (confronto per ID Salesforce). Se il portale non risponde si tiene
-    # comunque l'elenco di it.nttdata.com.
-    gia = {_nttdata_salesforce_id(o["url"]) for o in risultati} - {None}
-    phenom, _ = _nttdata_phenom("Italy")
-    extra = [_nttdata_offerta(j, "Italia") for j in phenom
-             if _nttdata_salesforce_id(j.get("applyUrl")) not in gia]
-    if extra:
-        print(f"    → +{len(extra)} dal portale globale NTT DATA (non presenti su it.nttdata.com)")
-    risultati += extra
-
-    print(f"   → {len(risultati)} offerte trovate")
-    return risultati
+    return scrape_nttdata_paese("Italia")
 
 # ============================================================
 # 🏢  NTT DATA  —  portale globale careers.nttdata.com (Phenom)
 #
 #  NOTA (ottobre 2026): NTT DATA pubblica le offerte su due sistemi:
 #  - la consulenza (ex everis) su Salesforce, careers.emeal.nttdata.com;
-#    per l'Italia le stesse offerte sono su it.nttdata.com;
 #  - le infrastrutture (ex NTT Ltd) su Workday, nttlimited.wd3.myworkdayjobs.com.
 #  Il portale globale Phenom le raccoglie entrambe e si filtra per paese
 #  (stesso endpoint POST /widgets di PwC Italia). Il Belgio (22 offerte)
@@ -1768,13 +1727,6 @@ def _nttdata_phenom(paese):
             break
     return jobs, totale
 
-def _nttdata_salesforce_id(url):
-    """ID Salesforce dell'offerta (minuscolo), da careers.emeal.nttdata.com/s/offer/<ID>/…
-    o da it.nttdata.com/jobs/<id>-slug: serve a non contare due volte la stessa offerta."""
-    m = re.search(r"/s/offer/([A-Za-z0-9]{15,18})/", url or "") or \
-        re.search(r"/jobs/([a-z0-9]{15,18})-", url or "", re.I)
-    return m.group(1).lower() if m else None
-
 # Nome del paese per il portale Phenom (filtro "country")
 NTT_PAESI = {"Italia": "Italy", "Belgio": "Belgium", "Lussemburgo": "Luxembourg",
              "Irlanda": "Ireland", "Paesi Bassi": "Netherlands"}
@@ -1810,7 +1762,7 @@ def _ntt_pagina_phenom(j):
     return f"{NTT_PHENOM}/global/en/job/{j.get('jobId')}/{slug}"
 
 def scrape_nttdata_paese(paese):
-    """NTT DATA fuori dall'Italia: solo dal portale globale Phenom."""
+    """NTT DATA per paese, dal portale globale Phenom."""
     print(f"🔍 NTT DATA {paese} (portale globale Phenom)...")
     jobs, totale = _nttdata_phenom(NTT_PAESI[paese])
     risultati = [_nttdata_offerta(j, paese) for j in jobs]
@@ -1961,7 +1913,7 @@ def scrape_capgemini(paese="Italia"):
             break
 
         if totale_dichiarato is None:
-            totale_dichiarato = dati.get("total") or 0
+            totale_dichiarato = dati.get("total")   # None se il portale non lo dà
 
         jobs = dati.get("data") or []
         if not jobs:
@@ -1988,6 +1940,11 @@ def scrape_capgemini(paese="Italia"):
             break
         time.sleep(0.2)
 
+    # Risposta regolare con "total": 0 → il portale non ha offerte aperte nel paese
+    if totale_dichiarato == 0 and not risultati:
+        ZERO_DICHIARATO.add(f"Capgemini {paese}")
+    else:
+        ZERO_DICHIARATO.discard(f"Capgemini {paese}")
     registra_copertura(f"Capgemini {paese}", len(risultati), totale_dichiarato)
     print(f"   → {len(risultati)} offerte trovate")
     return risultati

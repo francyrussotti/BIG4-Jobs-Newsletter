@@ -299,7 +299,9 @@ def main():
             continue
         if not raccolte[nome]:
             recente = raccolta_recente(storico, nome)
-            if recente:
+            if nome in jn.ZERO_DICHIARATO:
+                esito(nome, "0 offerte: il portale risponde e dichiara 0 offerte aperte nel paese")
+            elif recente:
                 # Es. Gartner: il sito (Cloudflare) a volte risponde 403 a questa verifica, che chiede le pagine due volte
                 # di seguito, mentre la newsletter ne ha raccolte (ultimi 3 giorni). Se lo scraper fosse davvero rotto,
                 # la newsletter stessa lo segnala come bloccante e dopo 3 giorni senza offerte lo fa anche questa verifica.

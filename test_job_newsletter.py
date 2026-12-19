@@ -34,6 +34,7 @@ class ConFileTemporaneo(unittest.TestCase):
         self.addCleanup(p.stop)
         self.addCleanup(self.dir.cleanup)
         jn.COPERTURA.clear()
+        jn.ZERO_DICHIARATO.clear()
 
 
 class TestSeen(ConFileTemporaneo):
@@ -84,6 +85,7 @@ class TestDeduplica(unittest.TestCase):
 class TestHealthCheck(unittest.TestCase):
     def setUp(self):
         jn.COPERTURA.clear()
+        jn.ZERO_DICHIARATO.clear()
 
     def test_zero_e_bloccante(self):
         pb = jn.health_check({"EY": 0}, {}, [])
@@ -219,16 +221,16 @@ class TestNttData(unittest.TestCase):
         self.assertEqual(out[1]["data"], "2026-10-01")
         self.assertEqual(jn._job_id("x", out[0]), jn._job_id("x", dict(out[0], url="altro")))  # ID stabile
 
-    def test_italia_senza_doppioni(self):
-        # Stessa offerta su it.nttdata.com (ID minuscolo nello slug) e sul portale globale
-        html = ('<a class="job-detail-link" href="/jobs/a1jka000000uxni2ag-sap-service-manager">'
-                '<span class="is-h5">SAP Service manager</span></a>')
-        vuoto = FintaRisposta("<html></html>")
-        with mock.patch.object(jn, "http_get", side_effect=[FintaRisposta(html), vuoto]), \
-             mock.patch.object(jn, "_nttdata_phenom", return_value=([self.JOB_EMEAL, self.JOB_WD], 2)), \
-             mock.patch.object(jn.time, "sleep"):
+    def test_italia_solo_portale_globale(self):
+        # it.nttdata.com è chiuso (dicembre 2026): l'Italia si legge solo da Phenom
+        with mock.patch.object(jn, "_nttdata_phenom", return_value=([self.JOB_EMEAL, self.JOB_WD], 2)) as ph, \
+             mock.patch.object(jn, "http_get") as get:
             out = jn.scrape_nttdata()
-        self.assertEqual([o["titolo"] for o in out], ["SAP Service manager", "Sales Specialist Network"])
+        ph.assert_called_once_with("Italy")
+        get.assert_not_called()
+        self.assertEqual(len(out), 2)
+        self.assertTrue(all(o["location"].startswith("NTT DATA Italia") for o in out))
+        self.assertEqual(jn.COPERTURA["NTT DATA Italia"], (2, 2))
 
     def test_storico_rinominato(self):
         with tempfile.TemporaryDirectory() as d, \
@@ -403,15 +405,6 @@ class TestPaginazioneSenzaFine(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def test_ntt_data(self):
-        html = ('<a class="job-detail-link" href="/job/1"><span class="is-h5">A</span></a>'
-                '<a class="job-detail-link" href="/job/2"><span class="is-h5">B</span></a>')
-        with mock.patch.object(jn, "http_get", return_value=FintaRisposta(html)) as g, \
-             mock.patch.object(jn, "_nttdata_phenom", return_value=([], None)):
-            out = jn.scrape_nttdata()
-        self.assertEqual(len(out), 2)
-        self.assertEqual(g.call_count, 2)
-
     def test_digital360(self):
         html = ('<div class="positions-item"><div class="item-pre-heading"><p>P4I</p>'
                 '<p>Milano</p></div><h3 class="item-heading">Consultant</h3>'
@@ -444,6 +437,21 @@ class TestRisposteStrane(unittest.TestCase):
             out = jn.scrape_capgemini()
         self.assertEqual(len(out), 1)
 
+    def test_capgemini_zero_dichiarato(self):
+        jn.ZERO_DICHIARATO.clear()
+        vuoto = {"count": 0, "data": [], "total": 0}
+        with mock.patch.object(jn, "http_get", return_value=FintaRisposta(dati=vuoto)):
+            self.assertEqual(jn.scrape_capgemini("Irlanda"), [])
+        self.assertIn("Capgemini Irlanda", jn.ZERO_DICHIARATO)
+        # Zero dichiarato dal portale: nessun allarme, nemmeno con uno storico > 0
+        storico = [{"conteggi": {"Capgemini Irlanda": 3}}] * 5
+        self.assertEqual(jn.health_check({"Capgemini Irlanda": 0}, {}, storico), [])
+        # Risposta non valida (nessun totale): lo zero resta da segnalare
+        with mock.patch.object(jn, "http_get", return_value=None):
+            jn.scrape_capgemini("Irlanda")
+        self.assertNotIn("Capgemini Irlanda", jn.ZERO_DICHIARATO)
+        self.assertTrue(jn.health_check({"Capgemini Irlanda": 0}, {}, storico))
+
     def test_bip_totale_null(self):
         dati = {"items": [{"TotalJobsCount": None, "requisitionList": [
             {"Id": "1", "Title": "Analyst", "PrimaryLocationCountry": "IT"},
@@ -464,6 +472,7 @@ class TestRisposteStrane(unittest.TestCase):
                                     for n in ids[off:off + 20]]}
 
         jn.COPERTURA.clear()
+        jn.ZERO_DICHIARATO.clear()
         with mock.patch.object(jn, "_accenture_post", side_effect=finta_post), \
              mock.patch.object(jn, "_accenture_playwright") as browser:
             out = jn.scrape_accenture()
