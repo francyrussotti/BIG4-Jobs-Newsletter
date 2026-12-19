@@ -1,0 +1,7 @@
+name = "big4-newsletter-trigger"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+# UTC, ogni ora: il Worker sceglie cosa avviare in base all'ora italiana.
+crons = ["15 * * * *"]
