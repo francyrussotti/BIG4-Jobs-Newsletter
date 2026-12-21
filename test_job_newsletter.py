@@ -437,12 +437,33 @@ class TestRisposteStrane(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def test_capgemini_totale_null(self):
-        dati = {"total": None, "data": [{"title": "Dev", "apply_job_url": "https://c/1",
-                                         "location": "Roma"}]}
-        with mock.patch.object(jn, "http_get", return_value=FintaRisposta(dati=dati)):
-            out = jn.scrape_capgemini()
-        self.assertEqual(len(out), 1)
+    def test_capgemini_somma_locale_senza_doppioni(self):
+        def riga(n):
+            return ('<tr class="data-row"><td><a class="jobTitle-link" '
+                    f'href="/job/Roma-Job-{n}/{n}/">Job {n}</a></td>'
+                    '<td><span class="jobLocation">Roma, IT</span></td></tr>')
+        pagine = {"en_GB": [1, 2], "en_US": [3], "it_IT": [3, 4]}
+
+        def finto_get(url, **_):
+            loc = url.split("locale=")[1].split("&")[0]
+            if "startrow=0" not in url:
+                return FintaRisposta("<html></html>")
+            ids = pagine.get(loc, [3])          # locale non attivo → ripete en_US
+            corpo = "".join(riga(n) for n in ids)
+            return FintaRisposta(f"<p>Results 1 – {len(ids)} of {len(ids)}</p>"
+                                 f"<table>{corpo}</table>")
+
+        jn.COPERTURA.clear()
+        with mock.patch.object(jn, "http_get", side_effect=finto_get):
+            out = jn.scrape_capgemini("Italia")
+        self.assertEqual(sorted(o["titolo"] for o in out), ["Job 1", "Job 2", "Job 3", "Job 4"])
+        # URL identico a quello dell'API dismessa: gli ID già salvati restano validi
+        self.assertEqual(out[0]["url"], "https://careers.capgemini.com/job/Roma-Job-1/1/"
+                                        + jn.CAPGEMINI_SUFFISSO)
+        self.assertEqual(out[0]["location"], "Capgemini Italia · Roma")
+        # en_GB 2 + en_US 1 + it_IT 2 (it_IT ha 1 doppione ma porta offerte nuove);
+        # fr_FR/nl_NL/de_DE ripetono en_US e non si sommano
+        self.assertEqual(jn.COPERTURA["Capgemini Italia"], (4, 5))
 
     def test_bip_totale_null(self):
         dati = {"items": [{"TotalJobsCount": None, "requisitionList": [

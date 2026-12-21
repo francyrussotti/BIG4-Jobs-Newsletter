@@ -1257,11 +1257,13 @@ def scrape_kpmg():
 #  &startrow=N; il totale è in "1 – 25 of 155".
 # ============================================================
 
-def _sf_classico(base, ricerca, nome, sigla_paese=None):
+def _sf_classico(base, ricerca, nome, sigla_paese=None, totali=None):
     """Tutte le offerte di una ricerca SuccessFactors. Con sigla_paese ("IE")
     si tengono solo le righe con sede in quel paese: le offerte multi-sede
     possono mostrare una sede principale estera (es. "Hoboken, NJ" nella
-    ricerca Paesi Bassi)."""
+    ricerca Paesi Bassi). Con totali (lista) il totale dichiarato e le
+    escluse vengono aggiunti lì invece di registrare la copertura: serve a
+    chi somma più ricerche sulla stessa fonte."""
     out, visti, totale, startrow, escluse = [], set(), None, 0, 0
     for _ in range(MAX_PAGINE):
         r = http_get(f"{base}{ricerca}&startrow={startrow}")
@@ -1307,7 +1309,10 @@ def _sf_classico(base, ricerca, nome, sigla_paese=None):
         time.sleep(0.4)
     if escluse:
         print(f"    → escluse {escluse} offerte con sede principale fuori dal paese")
-    registra_copertura(nome, len(out) + escluse, totale)
+    if totali is not None:
+        totali.append((totale, escluse))
+    else:
+        registra_copertura(nome, len(out) + escluse, totale)
     return out
 
 # Sigla paese del filtro di careers.ey.com
@@ -1933,62 +1938,53 @@ def scrape_digital360():
     return risultati
 
 # ============================================================
-# 🏢  CAPGEMINI ITALIA  —  API custom (requests, API REST diretta)
+# 🏢  CAPGEMINI  —  SAP SuccessFactors (careers.capgemini.com)
 #
-#  ATTENZIONE: country_code va passato come "it-it" (minuscolo, con
-#  trattino): "IT" o "it" restituiscono 0 risultati senza errore.
-#  Paginazione: page/size, ci si ferma al "total" dichiarato.
+#  Fino al 20/12/2026 si usava l'API cg-jobstream-api.azurewebsites.net,
+#  che ora risponde "403 Ip Forbidden" (o va in timeout) agli IP dei
+#  datacenter, GitHub Actions compreso. Le offerte sono le stesse del
+#  portale SuccessFactors, letto con _sf_classico.
+#
+#  ATTENZIONE: la ricerca filtra per LINGUA dell'annuncio (locale), non solo
+#  per paese. Con il solo locale di default (en_US) l'Italia mostra 66
+#  offerte su ~195: le altre sono pubblicate in en_GB (la maggior parte) o
+#  in italiano. Si sommano quindi le ricerche di più locale, togliendo i
+#  doppioni. I locale non attivi sul portale (es. nl_BE) ricadono su en_US.
+#
+#  Gli ID in seen_jobs.json erano calcolati sull'URL dell'API, che è la
+#  pagina dell'offerta + CAPGEMINI_SUFFISSO: lo si aggiunge anche qui,
+#  così le offerte già viste non tornano tutte "nuove".
 # ============================================================
 
-# country_code dell'API per paese (verificati a ottobre 2026: le varianti
-# "be-nl", "nl-en", "lu-fr"… restituiscono 0 risultati senza errore)
-CAPGEMINI_PAESI = {"Italia": "it-it", "Belgio": "be-en", "Lussemburgo": "lu-en",
-                   "Irlanda": "ie-en", "Paesi Bassi": "nl-nl"}
+CAPGEMINI_PAESI   = {"Italia": "IT", "Belgio": "BE", "Lussemburgo": "LU",
+                     "Irlanda": "IE", "Paesi Bassi": "NL"}
+CAPGEMINI_LOCALE  = ("en_GB", "en_US", "it_IT", "fr_FR", "nl_NL", "de_DE")
+CAPGEMINI_SUFFISSO = "?feedId=388633&utm_source=CareerSite"
 
 def scrape_capgemini(paese="Italia"):
-    print(f"🔍 Capgemini {paese}...")
-    URL  = "https://cg-jobstream-api.azurewebsites.net/api/job-search"
-    SIZE = 50
-    risultati = []
-
-    headers = {**HEADERS, "Accept": "application/json"}
-    totale_dichiarato = None
-    visti = set()
-    for page in range(1, MAX_PAGINE + 1):
-        params = {"country_code": CAPGEMINI_PAESI[paese], "page": page, "size": SIZE}
-        dati = _json(http_get(URL, headers=headers, params=params))
-        if not isinstance(dati, dict):
-            break
-
-        if totale_dichiarato is None:
-            totale_dichiarato = dati.get("total") or 0
-
-        jobs = dati.get("data") or []
-        if not jobs:
-            break
-        nuovi = 0
-        for j in jobs:
-            # "tcsource=apply" apre subito il modulo di candidatura: lo togliamo
-            url_annuncio = (j.get("apply_job_url", "") or "").replace("&tcsource=apply", "")
-            chiave = url_annuncio or f"{j.get('title')}|{j.get('location')}"
-            if chiave in visti:
+    nome = f"Capgemini {paese}"
+    print(f"🔍 {nome} (careers.capgemini.com)...")
+    sigla = CAPGEMINI_PAESI[paese]
+    risultati, visti, totale = [], set(), 0
+    for loc in CAPGEMINI_LOCALE:
+        totali = []
+        trovate = _sf_classico("https://careers.capgemini.com",
+                               f"/search/?q=&locale={loc}&optionsFacetsDD_country={sigla}",
+                               nome, totali=totali)
+        nuove = [o for o in trovate if o["url"].split("?")[0] not in visti]
+        # Un locale non attivo sul portale ricade su en_US e ne ripete le
+        # offerte: il suo totale non va sommato.
+        if trovate and not nuove:
+            continue
+        totale += (totali[0][0] or 0) if totali else 0
+        for o in nuove:
+            url = o["url"].split("?")[0]
+            if url in visti:
                 continue
-            visti.add(chiave)
-            nuovi += 1
-            risultati.append({
-                "titolo":   j.get("title") or "N/D",
-                "location": f"Capgemini {paese} · {j.get('location','')}".rstrip(" ·"),
-                "url":      url_annuncio,
-                "data":     "",
-            })
-
-        if nuovi == 0 or len(jobs) < SIZE:
-            break
-        if totale_dichiarato and len(risultati) >= totale_dichiarato:
-            break
-        time.sleep(0.2)
-
-    registra_copertura(f"Capgemini {paese}", len(risultati), totale_dichiarato)
+            visti.add(url)
+            o["url"] = url + CAPGEMINI_SUFFISSO
+            risultati.append(o)
+    registra_copertura(nome, len(risultati), totale or None)
     print(f"   → {len(risultati)} offerte trovate")
     return risultati
 
