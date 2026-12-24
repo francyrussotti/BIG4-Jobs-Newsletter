@@ -48,6 +48,13 @@ jobs:
           # un'altra vede il seen_jobs.json appena aggiornato e non reinvia.
           ref: ${{ github.ref }}
           persist-credentials: true
+      - name: Regole del filtro personale (stesse di Paris Calling)
+        continue-on-error: true   # se manca, la newsletter parte completa con un avviso
+        uses: actions/checkout@v6
+        with:
+          repository: francyrussotti/jobs-aggregator
+          path: jobs-aggregator
+          persist-credentials: false
       - name: Setup Python
         uses: actions/setup-python@v6
         with:

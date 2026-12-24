@@ -37,6 +37,14 @@ GMAIL_PASSWORD     = os.environ.get("GMAIL_PASSWORD",     "")
 EMAIL_DESTINATARIO = os.environ.get("EMAIL_DESTINATARIO", "")
 COPIA_AL_MITTENTE  = True   # il reinvio a una sola persona (reinvia.py) la spegne
 
+# Copia filtrata per chi possiede il repo: le regole sono quelle di jobs-aggregator
+# (config.yaml e aggregator/filters.py), scaricate dal workflow in questa cartella.
+# Il proprietario si riconosce confrontando il nome utente GitHub con la parte
+# dell'indirizzo prima della @ (senza punti), così nessun indirizzo sta nel repo pubblico.
+FILTRO_DIR   = os.environ.get("FILTRO_DIR") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "jobs-aggregator")
+PROPRIETARIO = os.environ.get("GITHUB_REPOSITORY_OWNER", "")
+
 # File locale dove vengono salvati gli ID delle offerte già inviate
 SEEN_FILE = "seen_jobs.json"
 
@@ -2371,7 +2379,64 @@ def conta_offerte(n: int) -> str:
     """'1 nuova offerta', '5 nuove offerte' (anche '0 nuove offerte')."""
     return f"{n} nuova offerta" if n == 1 else f"{n} nuove offerte"
 
-def genera_html(tutte, totale_trovate, problemi=None, fonti=None, nascoste=None, avviate=None):
+# ---------- Filtro personale (solo la copia del proprietario) ----------
+def carica_filtro():
+    if FILTRO_DIR not in sys.path:
+        sys.path.append(FILTRO_DIR)
+    import yaml
+    from aggregator.filters import Filtro
+    with open(os.path.join(FILTRO_DIR, "config.yaml"), encoding="utf-8") as f:
+        return Filtro(yaml.safe_load(f))
+
+def _sede_per_filtro(fonte, location):
+    """"EY Italia · Milano" → "Milano"; se manca la città resta il paese ("Bip Italia" → "Italia")."""
+    parti = [p.strip() for p in (location or "").split("·") if p.strip()]
+    enti  = [p for p in parti if _azienda(p) in BRAND_COLORS]
+    citta = ", ".join(p for p in parti if p not in enti)
+    if citta:
+        return citta
+    for nome in enti + [fonte]:
+        if _azienda(nome) != nome:
+            return nome[len(_azienda(nome)) + 1:]
+    return ""
+
+def applica_filtro(tutte, filtro):
+    """→ {"match", "controllare", "esclusi"}, ognuno {fonte: [offerte con "motivo"]}."""
+    from aggregator.filters import CONTROLLARE, MATCH
+    from aggregator.models import Offerta
+    gruppi = {"match": {}, "controllare": {}, "esclusi": {}}
+    for fonte, offerte in tutte.items():
+        for o in offerte:
+            esito = filtro.valuta(Offerta(
+                data=oggi_italia(), azienda=_azienda(fonte), ruolo=o.get("titolo") or "",
+                sede=_sede_per_filtro(fonte, o.get("location")), link=o.get("url") or "", fonte="Big4 Jobs"))
+            nome = {MATCH: "match", CONTROLLARE: "controllare"}.get(esito.sezione, "esclusi")
+            gruppi[nome].setdefault(fonte, []).append({**o, "motivo": esito.motivo})
+    return gruppi
+
+def prepara_copia_personale(tutte, totale_trovate, problemi=None, **altro):
+    """→ (html, oggetto) della copia filtrata. Se il filtro non funziona la copia
+    resta completa, con un avviso: gli altri destinatari non se ne accorgono."""
+    oggi = f"{datetime.now():%d/%m/%Y}"
+    try:
+        gruppi  = applica_filtro(tutte, carica_filtro())
+        html, _ = genera_html(tutte, totale_trovate, problemi, gruppi=gruppi, **altro)
+        return html, f"📰 Big4 Jobs {oggi} — {_conta_gruppi(gruppi)}"
+    except Exception as e:
+        print(f"⚠️  Filtro personale non applicato: {type(e).__name__}: {e}")
+        avviso = ("avviso", "Filtro personale", f"non applicato, elenco completo ({type(e).__name__})")
+        html, totale = genera_html(tutte, totale_trovate, [avviso] + list(problemi or []), **altro)
+        return html, f"📰 Big4 Jobs {oggi} — {conta_offerte(totale)}"
+
+def _conta_gruppi(gruppi):
+    n = {k: sum(len(v) for v in g.values()) for k, g in gruppi.items()}
+    if not n["match"] and not n["controllare"]:
+        return "nessuna adatta" if n["esclusi"] else "nessuna offerta nuova"
+    return f"{n['match']} match, {n['controllare']} da controllare"
+
+def genera_html(tutte, totale_trovate, problemi=None, fonti=None, nascoste=None, avviate=None,
+                gruppi=None):
+    # gruppi (da applica_filtro): copia personale, divisa in Match / Da controllare / Escluse.
     # Stile editoriale: pagina bianca, titoli serif, niente riquadri.
     # Layout a tabelle con stili inline: è l'unico modo affidabile per
     # Gmail, Outlook e Apple Mail (niente flex, gradienti o ombre).
@@ -2406,42 +2471,45 @@ def genera_html(tutte, totale_trovate, problemi=None, fonti=None, nascoste=None,
         f'{esc(az)}&nbsp;<strong>{len(of)}</strong></a>'
         for az, of in tutte.items() if of)
 
-    sezioni = ""
-    for azienda, offerte in tutte.items():
-        if not offerte: continue
-        accento = colore_marchio(azienda)
-        # Prima le più recenti; quelle senza data in fondo
-        ordinate = sorted(offerte, key=lambda o: (_eta_giorni(o.get("data")) is None,
-                                                  _eta_giorni(o.get("data")) or 0))
-        voci = ""
-        for o in ordinate:
-            quando = _data_relativa(o.get("data"))
-            fresca = quando in ("oggi", "ieri")
-            url    = esc(o.get("url") or "#")
-            meta = []
-            if o.get("location"):
-                meta.append(f'<strong style="color:{inchiostro};font-weight:600;">'
-                            f'{esc(o["location"])}</strong>')
-            if quando:
-                meta.append(f'<span style="color:#047857;font-weight:600;">{quando}</span>'
-                            if fresca else esc(quando))
-            etichette = "".join(
-                f'<span style="display:inline-block;margin:0 4px 0 0;padding:1px 7px;'
-                f'border:1px solid {linea};border-radius:10px;font-size:11px;'
-                f'color:{grigio};white-space:nowrap;">{e}</span>'
-                for e in _etichette(o.get("titolo")))
-            voci += f"""
+    def sezioni_di(elenco, prefisso=""):
+        sezioni = ""
+        for azienda, offerte in elenco.items():
+            if not offerte: continue
+            accento = colore_marchio(azienda)
+            # Prima le più recenti; quelle senza data in fondo
+            ordinate = sorted(offerte, key=lambda o: (_eta_giorni(o.get("data")) is None,
+                                                      _eta_giorni(o.get("data")) or 0))
+            voci = ""
+            for o in ordinate:
+                quando = _data_relativa(o.get("data"))
+                fresca = quando in ("oggi", "ieri")
+                url    = esc(o.get("url") or "#")
+                meta = []
+                if o.get("location"):
+                    meta.append(f'<strong style="color:{inchiostro};font-weight:600;">'
+                                f'{esc(o["location"])}</strong>')
+                if quando:
+                    meta.append(f'<span style="color:#047857;font-weight:600;">{quando}</span>'
+                                if fresca else esc(quando))
+                etichette = "".join(
+                    f'<span style="display:inline-block;margin:0 4px 0 0;padding:1px 7px;'
+                    f'border:1px solid {linea};border-radius:10px;font-size:11px;'
+                    f'color:{grigio};white-space:nowrap;">{e}</span>'
+                    for e in _etichette(o.get("titolo")))
+                motivo = (f'<div style="{sans}font-size:12px;line-height:1.6;color:{grigio};">'
+                          f'{esc(o["motivo"])}</div>') if o.get("motivo") else ""
+                voci += f"""
           <tr><td style="padding:14px 0;border-top:1px solid {linea};">
             <a href="{url}" style="{serif}font-size:18px;line-height:1.35;color:{inchiostro};
                text-decoration:none;">{esc(o.get('titolo') or 'N/D')}</a>
             <div style="margin-top:6px;{sans}font-size:13px;line-height:1.6;color:{grigio};">
-              {' &nbsp;·&nbsp; '.join(meta)}</div>
+              {' &nbsp;·&nbsp; '.join(meta)}</div>{motivo}
             <div style="margin-top:6px;{sans}font-size:13px;line-height:1.8;">
               {etichette}<a href="{url}" style="color:{inchiostro};font-weight:600;
                  text-decoration:underline;white-space:nowrap;">Candidati&nbsp;→</a></div>
           </td></tr>"""
-        sezioni += f"""
-      <tr><td id="{_ancora(azienda)}" style="padding:28px 32px 0;">
+            sezioni += f"""
+      <tr><td id="{_ancora(prefisso + azienda)}" style="padding:28px 32px 0;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
           <tr><td style="padding:0 0 10px;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
@@ -2455,6 +2523,29 @@ def genera_html(tutte, totale_trovate, problemi=None, fonti=None, nascoste=None,
           </td></tr>{voci}
         </table>
       </td></tr>"""
+        return sezioni
+
+    def testata(nome, n):
+        return f"""
+      <tr><td style="padding:32px 32px 0;{serif}font-size:24px;color:{inchiostro};">
+        <span>{nome}</span> <span style="font-size:16px;color:{chiaro};">{n}</span></td></tr>"""
+
+    if gruppi is None:
+        sezioni = sezioni_di(tutte)
+    else:
+        sezioni = ""
+        for chiave, nome in (("match", "Match"), ("controllare", "Da controllare")):
+            if gruppi[chiave]:
+                sezioni += testata(nome, sum(len(v) for v in gruppi[chiave].values()))
+                sezioni += sezioni_di(gruppi[chiave], chiave + "-")
+        if gruppi["esclusi"]:
+            sezioni += testata("Escluse dal filtro", sum(len(v) for v in gruppi["esclusi"].values()))
+            righe = "".join(
+                f'<div style="margin-top:6px;"><a href="{esc(o.get("url") or "#")}" style="color:{grigio};">'
+                f'{esc(o.get("titolo") or "N/D")}</a> · {esc(fonte)} · {esc(o["motivo"])}</div>'
+                for fonte, offerte in gruppi["esclusi"].items() for o in offerte)
+            sezioni += f"""
+      <tr><td style="padding:8px 32px 0;{sans}font-size:12px;line-height:1.5;color:{chiaro};">{righe}</td></tr>"""
 
     nota_nascoste = ""
     if nascoste:
@@ -2486,6 +2577,10 @@ def genera_html(tutte, totale_trovate, problemi=None, fonti=None, nascoste=None,
     anteprima = (f"{conta_offerte(totale)}: " + ", ".join(
         f"{az} {len(of)}" for az, of in tutte.items() if of)) if totale else \
         "Nessuna offerta nuova oggi"
+    if gruppi is not None and totale:
+        titolo = _conta_gruppi(gruppi).capitalize()
+        anteprima = f"{titolo} su {conta_offerte(totale)}"
+        sommario = f"{conta_offerte(totale)} oggi, divise dal tuo filtro"
     riga_sommario = (f'<div style="margin-top:14px;{sans}font-size:14px;line-height:1.7;'
                      f'color:{inchiostro};">{sommario}</div>') if sommario else ""
 
@@ -2528,9 +2623,14 @@ def genera_html(tutte, totale_trovate, problemi=None, fonti=None, nascoste=None,
 # 📤  INVIO EMAIL
 # ============================================================
 
-def invia_email(html_body, totale):
+def _e_proprietario(indirizzo):
+    nome = re.sub(r"[^a-z0-9]", "", indirizzo.lower().split("@")[0].split("+")[0])
+    return bool(nome) and nome == re.sub(r"[^a-z0-9]", "", PROPRIETARIO.lower())
+
+def invia_email(html_body, totale, personale=None):
     """Restituisce lo stato dell'invio: 'ok', 'auth' (credenziali rifiutate),
-    'config' (secret mancanti) o 'errore'."""
+    'config' (secret mancanti) o 'errore'.
+    personale: (html, oggetto) della copia filtrata per il proprietario del repo."""
     if not GMAIL_MITTENTE or not GMAIL_PASSWORD or not EMAIL_DESTINATARIO:
         mancanti = [n for n, v in [("GMAIL_MITTENTE", GMAIL_MITTENTE),
                                     ("GMAIL_PASSWORD", GMAIL_PASSWORD),
@@ -2549,16 +2649,19 @@ def invia_email(html_body, totale):
     def messaggio(per):
         # Una mail separata per ogni destinatario, come le newsletter: nel
         # campo "A" c'è solo il suo indirizzo e nessuno vede gli altri.
+        corpo, titolo  = personale if personale and _e_proprietario(per) else (html_body, oggetto)
         msg            = MIMEMultipart("alternative")
-        msg["Subject"] = oggetto
+        msg["Subject"] = titolo
         msg["From"]    = GMAIL_MITTENTE
         msg["To"]      = per
-        msg.attach(MIMEText(html_body, "html", "utf-8"))
+        msg.attach(MIMEText(corpo, "html", "utf-8"))
         return msg.as_string()
 
     # Anche il mittente riceve la sua copia (una sola volta, senza doppioni).
     invio_a = list(dict.fromkeys(([GMAIL_MITTENTE] if COPIA_AL_MITTENTE else []) + destinatari))
     inviate, rifiutati = set(), set()
+    if personale and not any(_e_proprietario(d) for d in invio_a):
+        print("⚠️  Nessun destinatario corrisponde al proprietario del repo: copia filtrata non inviata")
 
     # Errori temporanei (rete, Gmail momentaneamente non disponibile): si
     # riprova solo per chi non l'ha ancora ricevuta. Le credenziali rifiutate
@@ -2763,9 +2866,10 @@ def main():
         print(f"   ({sum(nascoste.values())} offerte non mostrate perché pubblicate da più di "
               f"{MAX_GIORNI_NUOVA} giorni: " + ", ".join(f"{k} {v}" for k, v in nascoste.items()) + ")")
 
-    html, totale = genera_html(tutte_nuove, totale_trovate, problemi,
-                               fonti=[n for n, _ in scrapers], nascoste=nascoste, avviate=avviate)
-    stato_invio  = invia_email(html, totale)
+    dettagli     = dict(fonti=[n for n, _ in scrapers], nascoste=nascoste, avviate=avviate)
+    html, totale = genera_html(tutte_nuove, totale_trovate, problemi, **dettagli)
+    personale    = prepara_copia_personale(tutte_nuove, totale_trovate, problemi, **dettagli)
+    stato_invio  = invia_email(html, totale, personale=personale)
 
     # Le offerte si segnano come "viste" SOLO se l'email è partita: se l'invio
     # fallisce, domani verranno riproposte invece di andare perse. Lo storico

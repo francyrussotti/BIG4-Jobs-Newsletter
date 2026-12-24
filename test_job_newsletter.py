@@ -1,6 +1,8 @@
 """Test offline di job_newsletter.py: nessuna richiesta di rete, nessuna email.
 Avvio:  python -m unittest -v test_job_newsletter
 """
+import email
+import email.policy
 import json
 import re
 import os
@@ -556,6 +558,83 @@ class TestTesti(unittest.TestCase):
         html, _ = jn.genera_html({"Bip": [{"titolo": "Stage", "url": "https://b/1"}]}, 10)
         self.assertIn("1 nuova offerta: Bip 1", html)
         self.assertNotIn("1 nuove", html)
+
+
+class TestFiltroPersonale(unittest.TestCase):
+    """La copia di chi possiede il repo passa dal filtro di jobs-aggregator (quello vero,
+    cartella FILTRO_DIR); le copie degli altri destinatari restano complete."""
+
+    TUTTE = {
+        "EY Italia": [
+            {"titolo": "Energy Law Consultant", "url": "https://e/1", "location": "EY Italia · Milano", "data": ""},
+            {"titolo": "Senior Java Developer", "url": "https://e/2", "location": "EY Italia · Milano", "data": ""}],
+        "Bip": [{"titolo": "Innovation Analyst", "url": "https://b/1", "location": "Bip Italia", "data": ""}],
+        "Deloitte Irlanda": [
+            {"titolo": "Energy Consultant", "url": "https://d/1", "location": "Deloitte Irlanda · Dublin", "data": ""}],
+    }
+
+    def titoli(self, gruppo):
+        return [o["titolo"] for offerte in gruppo.values() for o in offerte]
+
+    def test_divide_in_tre_gruppi(self):
+        g = jn.applica_filtro(self.TUTTE, jn.carica_filtro())
+        self.assertEqual(self.titoli(g["match"]), ["Energy Law Consultant"])
+        self.assertEqual(self.titoli(g["controllare"]), ["Innovation Analyst"])     # sede: solo il paese
+        self.assertEqual(self.titoli(g["esclusi"]), ["Senior Java Developer", "Energy Consultant"])
+        self.assertNotIn("motivo", self.TUTTE["EY Italia"][0])                      # originali intatti
+
+    def test_sede_senza_il_nome_della_societa(self):
+        self.assertEqual(jn._sede_per_filtro("EY Italia", "EY Italia · Milano"), "Milano")
+        self.assertEqual(jn._sede_per_filtro("KPMG Italia", "Milan | Milano, IT"), "Milan | Milano, IT")
+        self.assertEqual(jn._sede_per_filtro("Bip", "Bip Italia"), "Italia")
+        self.assertEqual(jn._sede_per_filtro("PwC Belgio", ""), "Belgio")
+        self.assertEqual(jn._sede_per_filtro("EY", ""), "")
+
+    def test_mail_filtrata_mostra_gruppi_motivi_ed_esclusi(self):
+        html, oggetto = jn.prepara_copia_personale(self.TUTTE, 50)
+        self.assertIn("1 match, 1 da controllare", oggetto)
+        ordine = [html.index(t) for t in (">Match<", "Energy Law Consultant</a>", ">Da controllare<",
+                                          "Innovation Analyst</a>", ">Escluse dal filtro<", "Senior Java Developer")]
+        self.assertEqual(ordine, sorted(ordine))
+        self.assertIn("sede non precisa", html)
+        self.assertIn("ruolo senior", html)
+        self.assertEqual(html.count('href="https://e/2"'), 1)
+
+    def test_filtro_non_caricato_manda_tutto_e_lo_dice(self):
+        with mock.patch.object(jn, "FILTRO_DIR", "/cartella/che/non/esiste"):
+            html, oggetto = jn.prepara_copia_personale(self.TUTTE, 50)
+        self.assertIn("Filtro personale", html)
+        self.assertIn("Senior Java Developer</a>", html)
+        self.assertIn("4 nuove offerte", oggetto)
+
+    def test_nessuna_offerta_adatta(self):
+        html, oggetto = jn.prepara_copia_personale({"Deloitte Irlanda": self.TUTTE["Deloitte Irlanda"]}, 50)
+        self.assertIn("nessuna adatta", oggetto)
+        self.assertIn("Energy Consultant", html)                                    # tra le escluse
+
+    def test_solo_la_copia_del_proprietario_e_filtrata(self):
+        invii = []
+        smtp = TestPrivacyDestinatari().finto_smtp(invii)
+        with mock.patch.object(jn, "GMAIL_MITTENTE", "mittente@gmail.com"), \
+             mock.patch.object(jn, "GMAIL_PASSWORD", "x"), \
+             mock.patch.object(jn, "EMAIL_DESTINATARIO", "anna@x.it, Mario.Rossi@gmail.com"), \
+             mock.patch.object(jn, "PROPRIETARIO", "mariorossi"), \
+             mock.patch.object(jn.smtplib, "SMTP_SSL", smtp), mock.patch.object(jn.time, "sleep"):
+            self.assertEqual(jn.invia_email("<p>completa</p>", 3, personale=("<p>filtrata</p>", "Oggetto mio")), "ok")
+        letti = {}
+        for busta, testo in invii:
+            m = email.message_from_string(testo, policy=email.policy.default)
+            letti[busta[0]] = (m["Subject"], m.get_body(("html",)).get_content().strip())
+        self.assertEqual(letti.pop("Mario.Rossi@gmail.com"), ("Oggetto mio", "<p>filtrata</p>"))
+        self.assertEqual(set(letti), {"anna@x.it", "mittente@gmail.com"})
+        for oggetto, corpo in letti.values():
+            self.assertIn("3 nuove offerte", oggetto)
+            self.assertEqual(corpo, "<p>completa</p>")
+
+    def test_proprietario_sconosciuto_nessuna_copia_filtrata(self):
+        with mock.patch.object(jn, "PROPRIETARIO", ""):
+            self.assertFalse(jn._e_proprietario("@gmail.com"))
+            self.assertFalse(jn._e_proprietario("anna@x.it"))
 
 
 class TestVerificaGiornaliera(ConFileTemporaneo):
