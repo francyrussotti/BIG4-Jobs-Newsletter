@@ -2680,13 +2680,16 @@ def invia_email(html_body, totale, personale=None):
                         s.sendmail(GMAIL_MITTENTE, [per], messaggio(per))
                         inviate.add(per)
                     except smtplib.SMTPRecipientsRefused:
-                        print(f"❌ Indirizzo rifiutato da Gmail: {per}")
+                        # log pubblici: mai l'indirizzo, solo la posizione nella lista
+                        print(f"❌ Indirizzo n. {invio_a.index(per) + 1} rifiutato da Gmail")
                         rifiutati.add(per)
         except smtplib.SMTPAuthenticationError:
             print("❌ Errore autenticazione → rigenera App Password su myaccount.google.com")
             return "auth"
         except Exception as e:
-            print(f"❌ Errore invio (tentativo {tentativo}/{len(attese)}): {e}")
+            # log pubblici: il testo dell'eccezione può contenere indirizzi
+            print(f"❌ Errore invio (tentativo {tentativo}/{len(attese)}): "
+                  f"{type(e).__name__} {getattr(e, 'smtp_code', '')}".rstrip())
 
     if not inviate:
         return "errore"
