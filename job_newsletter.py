@@ -2301,22 +2301,8 @@ def scrape_gartner(paese):
 # 📧  GENERAZIONE EMAIL HTML
 # ============================================================
 
-BRAND_COLORS = {
-    "EY":         ("#FFE600", "#1a1a1a"),
-    "PwC":        ("#E0301E", "#ffffff"),
-    "Deloitte":   ("#86BC25", "#1a1a1a"),
-    "KPMG":       ("#00338D", "#ffffff"),
-    "Accenture":  ("#A100FF", "#ffffff"),
-    "NTT DATA":   ("#FF0033", "#ffffff"),
-    "Bip":        ("#1a1a2e", "#ffffff"),
-    "Digital360": ("#0d1b2a", "#ffffff"),
-    "Capgemini":  ("#0070AD", "#ffffff"),
-    "Roland Berger":  ("#1f2a44", "#ffffff"),
-    "Simon-Kucher":   ("#00205b", "#ffffff"),
-    "Gartner":        ("#002856", "#ffffff"),
-    "Oliver Wyman":   ("#0c2340", "#ffffff"),
-    "Grant Thornton": ("#4f2d7f", "#ffffff"),
-}
+AZIENDE = ("EY", "PwC", "Deloitte", "KPMG", "Accenture", "NTT DATA", "Bip", "Digital360", "Capgemini",
+           "Roland Berger", "Simon-Kucher", "Gartner", "Oliver Wyman", "Grant Thornton")
 
 PAESI = ["Italia", "Belgio", "Lussemburgo", "Irlanda"]
 PAESI_TESTO = ", ".join(PAESI[:-1]) + " e " + PAESI[-1]
@@ -2328,14 +2314,9 @@ def _azienda(fonte):
             return fonte[: -len(paese) - 1]
     return fonte
 
-def colore_marchio(fonte):
-    """Colore della fonte; "Accenture Irlanda" usa quello di "Accenture"."""
-    if fonte in BRAND_COLORS:
-        return BRAND_COLORS[fonte][0]
-    for marchio, colori in BRAND_COLORS.items():
-        if fonte.startswith(marchio + " "):
-            return colori[0]
-    return "#6b7280"
+def _paese(fonte):
+    """"Accenture Irlanda" → "Irlanda"; le fonti senza paese nel nome (EY, Bip, Digital360) sono italiane."""
+    return next((p for p in PAESI if fonte.endswith(" " + p)), "Italia")
 
 _GIORNI_SETT = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
 _MESI_NOME   = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
@@ -2388,14 +2369,16 @@ def carica_filtro():
     with open(os.path.join(FILTRO_DIR, "config.yaml"), encoding="utf-8") as f:
         return Filtro(yaml.safe_load(f))
 
+def _citta(location):
+    """"EY Italia · Milano" → "Milano"; "Bip Italia" → ""."""
+    parti = [p.strip() for p in (location or "").split("·") if p.strip()]
+    return ", ".join(p for p in parti if _azienda(p) not in AZIENDE)
+
 def _sede_per_filtro(fonte, location):
     """"EY Italia · Milano" → "Milano"; se manca la città resta il paese ("Bip Italia" → "Italia")."""
-    parti = [p.strip() for p in (location or "").split("·") if p.strip()]
-    enti  = [p for p in parti if _azienda(p) in BRAND_COLORS]
-    citta = ", ".join(p for p in parti if p not in enti)
-    if citta:
-        return citta
-    for nome in enti + [fonte]:
+    if _citta(location):
+        return _citta(location)
+    for nome in [p.strip() for p in (location or "").split("·")] + [fonte]:
         if _azienda(nome) != nome:
             return nome[len(_azienda(nome)) + 1:]
     return ""
@@ -2432,23 +2415,27 @@ def _conta_gruppi(gruppi):
     n = {k: sum(len(v) for v in g.values()) for k, g in gruppi.items()}
     if not n["match"] and not n["controllare"]:
         return "nessuna adatta" if n["esclusi"] else "nessuna offerta nuova"
-    return f"{n['match']} match, {n['controllare']} da controllare"
+    return ", ".join(f"{n[k]} {nome}" for k, nome in (("match", "match"), ("controllare", "da controllare")) if n[k])
 
 def genera_html(tutte, totale_trovate, problemi=None, fonti=None, nascoste=None, avviate=None,
                 gruppi=None):
     # gruppi (da applica_filtro): copia personale, divisa in Match / Da controllare / Escluse.
-    # Stile editoriale: pagina bianca, titoli serif, niente riquadri.
+    # Stile ripreso dal design system di IBM (Carbon): bianco, grigio e nero, un solo
+    # colore (blu) per i link, angoli vivi, titoli grandi e leggeri, niente ombre.
     # Layout a tabelle con stili inline: è l'unico modo affidabile per
-    # Gmail, Outlook e Apple Mail (niente flex, gradienti o ombre).
+    # Gmail, Outlook e Apple Mail (niente flex, gradienti o font da scaricare).
     esc      = html_lib.escape
     oggi_str = _data_estesa(datetime.now())
     totale   = sum(len(v) for v in tutte.values())
     # Footer: aziende (senza ripetere il paese) e paesi coperti
-    aziende = list(dict.fromkeys(_azienda(f) for f in (fonti or BRAND_COLORS.keys())))
+    aziende = list(dict.fromkeys(_azienda(f) for f in (fonti or AZIENDE)))
     testo_fonti = "siti carriere ufficiali di " + ", ".join(aziende)
-    sans  = "font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;"
-    serif = "font-family:Georgia,'Times New Roman',serif;"
-    inchiostro, grigio, chiaro, linea = "#111827", "#6b7280", "#9ca3af", "#e5e7eb"
+    blu, inchiostro, grigio, fascia, linea = "#0f62fe", "#161616", "#525252", "#f4f4f4", "#e0e0e0"
+    # Il font è dichiarato su ogni cella: Outlook non lo eredita dalla tabella
+    font  = "font-family:'IBM Plex Sans','Helvetica Neue','Segoe UI',Roboto,Arial,sans-serif;"
+    corpo_testo = f"{font}font-size:14px;line-height:20px;letter-spacing:.16px;"
+    didascalia  = f"{font}font-size:12px;line-height:18px;letter-spacing:.32px;"
+    tabella = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">'
 
     # Avviso diagnostico: compare solo se l'health check ha rilevato qualcosa
     avviso = ""
@@ -2458,77 +2445,66 @@ def genera_html(tutte, totale_trovate, problemi=None, fonti=None, nascoste=None,
             f'<strong>{esc(f)}</strong>: {esc(m)}</div>'
             for g, f, m in problemi)
         avviso = f"""
-      <tr><td style="padding:0 32px 8px;">
-        <div style="border-left:3px solid #f59e0b;padding:4px 0 4px 14px;{sans}
-                    font-size:13px;line-height:1.5;color:#92400e;">
-          <strong>Controllo automatico: fonti da verificare</strong>{righe_pb}
-        </div>
-      </td></tr>"""
+      <tr><td style="padding:0 0 24px;">{tabella}
+        <tr><td bgcolor="#fcf4d6" style="background:#fcf4d6;border-left:3px solid #f1c21b;
+                padding:12px 32px 12px 29px;{corpo_testo}color:{inchiostro};">
+          <strong>Controllo automatico: fonti da verificare</strong>{righe_pb}</td></tr>
+      </table></td></tr>"""
 
-    # Sommario: "EY 3 · PwC Italia 2 · …" con link alle sezioni
-    sommario = " &nbsp;·&nbsp; ".join(
-        f'<a href="#{_ancora(az)}" style="color:{inchiostro};text-decoration:none;">'
-        f'{esc(az)}&nbsp;<strong>{len(of)}</strong></a>'
-        for az, of in tutte.items() if of)
+    # Sommario: una riga per paese con il numero di offerte per società, link alle sezioni
+    righe_paesi = ""
+    for paese in PAESI:
+        voci = [f'<a href="#{_ancora(az)}" style="color:{blu};text-decoration:none;white-space:nowrap;">'
+                f'{esc(_azienda(az))}&nbsp;{len(of)}</a>'
+                for az, of in tutte.items() if of and _paese(az) == paese]
+        if voci:
+            righe_paesi += (
+                f'<tr><td width="112" valign="top" style="width:112px;padding:10px 0;'
+                f'border-top:1px solid {linea};{corpo_testo}color:{grigio};">{paese}</td>'
+                f'<td valign="top" style="padding:6px 0;border-top:1px solid {linea};{corpo_testo}'
+                f'line-height:28px;">{" &nbsp; ".join(voci)}</td></tr>')
+    sommario = f"{tabella}{righe_paesi}</table>" if righe_paesi else ""
 
     def sezioni_di(elenco, prefisso=""):
         sezioni = ""
         for azienda, offerte in elenco.items():
             if not offerte: continue
-            accento = colore_marchio(azienda)
             # Prima le più recenti; quelle senza data in fondo
             ordinate = sorted(offerte, key=lambda o: (_eta_giorni(o.get("data")) is None,
                                                       _eta_giorni(o.get("data")) or 0))
             voci = ""
-            for o in ordinate:
+            for i, o in enumerate(ordinate):
                 quando = _data_relativa(o.get("data"))
-                fresca = quando in ("oggi", "ieri")
                 url    = esc(o.get("url") or "#")
-                meta = []
-                if o.get("location"):
-                    meta.append(f'<strong style="color:{inchiostro};font-weight:600;">'
-                                f'{esc(o["location"])}</strong>')
+                meta   = [esc(_citta(o.get("location")))] if _citta(o.get("location")) else []
                 if quando:
-                    meta.append(f'<span style="color:#047857;font-weight:600;">{quando}</span>'
-                                if fresca else esc(quando))
-                etichette = "".join(
-                    f'<span style="display:inline-block;margin:0 4px 0 0;padding:1px 7px;'
-                    f'border:1px solid {linea};border-radius:10px;font-size:11px;'
-                    f'color:{grigio};white-space:nowrap;">{e}</span>'
-                    for e in _etichette(o.get("titolo")))
-                motivo = (f'<div style="{sans}font-size:12px;line-height:1.6;color:{grigio};">'
-                          f'{esc(o["motivo"])}</div>') if o.get("motivo") else ""
+                    meta.append(f'<strong style="color:{inchiostro};">{quando}</strong>'
+                                if quando in ("oggi", "ieri") else esc(quando))
+                meta += _etichette(o.get("titolo"))
+                dettagli = f'<div>{" &nbsp;·&nbsp; ".join(meta)}</div>' if meta else ""
+                if o.get("motivo"):
+                    dettagli += f'<div>{esc(o["motivo"])}</div>'
+                bordo = f"border-top:1px solid {linea};" if i else ""
                 voci += f"""
-          <tr><td style="padding:14px 0;border-top:1px solid {linea};">
-            <a href="{url}" style="{serif}font-size:18px;line-height:1.35;color:{inchiostro};
-               text-decoration:none;">{esc(o.get('titolo') or 'N/D')}</a>
-            <div style="margin-top:6px;{sans}font-size:13px;line-height:1.6;color:{grigio};">
-              {' &nbsp;·&nbsp; '.join(meta)}</div>{motivo}
-            <div style="margin-top:6px;{sans}font-size:13px;line-height:1.8;">
-              {etichette}<a href="{url}" style="color:{inchiostro};font-weight:600;
-                 text-decoration:underline;white-space:nowrap;">Candidati&nbsp;→</a></div>
-          </td></tr>"""
+          <tr><td colspan="2" style="padding:14px 0 0;{bordo}{font}font-size:18px;line-height:25px;">
+            <a href="{url}" style="color:{inchiostro};text-decoration:none;">{esc(o.get('titolo') or 'N/D')}</a></td></tr>
+          <tr><td valign="top" style="padding:4px 0 14px;{corpo_testo}color:{grigio};">{dettagli}</td>
+            <td valign="top" align="right" style="{corpo_testo}white-space:nowrap;"><a href="{url}"
+               style="display:inline-block;padding:4px 0 16px 16px;color:{blu};text-decoration:none;">Candidati&nbsp;→</a></td></tr>"""
             sezioni += f"""
-      <tr><td id="{_ancora(prefisso + azienda)}" style="padding:28px 32px 0;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-          <tr><td style="padding:0 0 10px;">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-              <td style="{sans}font-size:13px;font-weight:700;letter-spacing:2px;
-                         text-transform:uppercase;color:{inchiostro};">
-                <span style="display:inline-block;width:10px;height:10px;margin-right:8px;
-                             background:{accento};border-radius:2px;"></span>{esc(azienda)}</td>
-              <td align="right" style="{sans}font-size:12px;color:{chiaro};white-space:nowrap;">
-                {len(offerte)} nuov{'a' if len(offerte) == 1 else 'e'}</td>
-            </tr></table>
-          </td></tr>{voci}
-        </table>
-      </td></tr>"""
+      <tr><td id="{_ancora(prefisso + azienda)}" style="padding:0 0 12px;">{tabella}
+          <tr><td bgcolor="{fascia}" style="background:{fascia};padding:10px 32px;{corpo_testo}
+                  font-weight:600;color:{inchiostro};">{esc(azienda)}
+            <span style="font-weight:400;color:{grigio};">&nbsp;{len(offerte)}</span></td></tr>
+          <tr><td style="padding:0 32px;">{tabella}{voci}
+          </table></td></tr>
+      </table></td></tr>"""
         return sezioni
 
     def testata(nome, n):
         return f"""
-      <tr><td style="padding:32px 32px 0;{serif}font-size:24px;color:{inchiostro};">
-        <span>{nome}</span> <span style="font-size:16px;color:{chiaro};">{n}</span></td></tr>"""
+      <tr><td style="padding:16px 32px 16px;{font}font-size:28px;line-height:36px;font-weight:300;
+              color:{inchiostro};"><span>{nome}</span> <span style="color:{grigio};">{n}</span></td></tr>"""
 
     if gruppi is None:
         sezioni = sezioni_di(tutte)
@@ -2541,11 +2517,13 @@ def genera_html(tutte, totale_trovate, problemi=None, fonti=None, nascoste=None,
         if gruppi["esclusi"]:
             sezioni += testata("Escluse dal filtro", sum(len(v) for v in gruppi["esclusi"].values()))
             righe = "".join(
-                f'<div style="margin-top:6px;"><a href="{esc(o.get("url") or "#")}" style="color:{grigio};">'
-                f'{esc(o.get("titolo") or "N/D")}</a> · {esc(fonte)} · {esc(o["motivo"])}</div>'
+                f'<tr><td style="padding:10px 0;border-top:1px solid {linea};{didascalia}color:{grigio};">'
+                f'<a href="{esc(o.get("url") or "#")}" style="font-size:14px;color:{inchiostro};'
+                f'text-decoration:underline;">{esc(o.get("titolo") or "N/D")}</a><br>'
+                f'{esc(fonte)} · {esc(o["motivo"])}</td></tr>'
                 for fonte, offerte in gruppi["esclusi"].items() for o in offerte)
             sezioni += f"""
-      <tr><td style="padding:8px 32px 0;{sans}font-size:12px;line-height:1.5;color:{chiaro};">{righe}</td></tr>"""
+      <tr><td style="padding:0 32px 16px;">{tabella}{righe}</table></td></tr>"""
 
     nota_nascoste = ""
     if nascoste:
@@ -2565,12 +2543,12 @@ def genera_html(tutte, totale_trovate, problemi=None, fonti=None, nascoste=None,
             + esc(", ".join(f"{k} {v}" for k, v in avviate.items())) + ".<br>")
 
     if sezioni:
-        titolo = f"{conta_offerte(totale)} oggi"
+        titolo = conta_offerte(totale)
         corpo  = sezioni
     else:
         titolo = "Nessuna offerta nuova oggi"
         corpo  = f"""
-      <tr><td style="padding:16px 32px 0;{sans}font-size:15px;line-height:1.6;color:{grigio};">
+      <tr><td style="padding:0 32px 32px;{corpo_testo}color:{grigio};">
         Le {totale_trovate} offerte monitorate sono già state tutte segnalate nei giorni scorsi.
       </td></tr>"""
 
@@ -2581,40 +2559,34 @@ def genera_html(tutte, totale_trovate, problemi=None, fonti=None, nascoste=None,
         titolo = _conta_gruppi(gruppi).capitalize()
         anteprima = f"{titolo} su {conta_offerte(totale)}"
         sommario = f"{conta_offerte(totale)} oggi, divise dal tuo filtro"
-    riga_sommario = (f'<div style="margin-top:14px;{sans}font-size:14px;line-height:1.7;'
-                     f'color:{inchiostro};">{sommario}</div>') if sommario else ""
 
     return f"""<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">
+<!--[if mso]><style>td,a,div,span,strong{{font-family:Arial,sans-serif !important}}</style><![endif]-->
 </head>
 <body style="margin:0;padding:0;background:#ffffff;">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">{esc(anteprima)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff"
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff"
        style="background:#ffffff;">
-  <tr><td align="center" style="padding:16px 0 32px;">
-    <table role="presentation" width="600" cellpadding="0" cellspacing="0"
-           style="width:100%;max-width:600px;">
-      <tr><td style="padding:24px 32px 20px;border-bottom:2px solid {inchiostro};">
-        <div style="{sans}font-size:12px;font-weight:700;letter-spacing:3px;color:{inchiostro};">
-          BIG4 JOBS</div>
-        <div style="margin-top:2px;{sans}font-size:12px;color:{grigio};">
-          {oggi_str} · {esc(PAESI_TESTO)}</div>
-        <div style="margin-top:18px;{serif}font-size:32px;line-height:1.15;color:{inchiostro};">
-          {titolo}</div>
-        {riga_sommario}
-      </td></tr>
-      <tr><td style="height:16px;line-height:16px;font-size:0;">&nbsp;</td></tr>
+  <tr><td align="center">
+    <!--[if mso]><table role="presentation" width="640" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+           style="width:100%;max-width:640px;text-align:left;">
+      <tr><td bgcolor="{fascia}" style="background:{fascia};padding:8px 32px;{didascalia}color:{grigio};">
+        {oggi_str}</td></tr>
+      <tr><td style="padding:32px 32px 0;{corpo_testo}font-weight:600;color:{inchiostro};">
+        Big4 Jobs</td></tr>
+      <tr><td style="padding:8px 32px 24px;{font}font-size:36px;line-height:44px;font-weight:300;
+              color:{inchiostro};">{titolo}</td></tr>
+      <tr><td style="padding:0 32px 24px;{corpo_testo}color:{grigio};">{sommario}</td></tr>
       {avviso}{corpo}
-      <tr><td style="padding:36px 32px 0;">
-        <div style="border-top:1px solid {linea};padding-top:14px;{sans}font-size:11px;
-                    line-height:1.6;color:{chiaro};">
-          {nota_nascoste}{totale_trovate} offerte monitorate · Fonti: {esc(testo_fonti)}<br>
-          Le etichette (livello e area) sono dedotte automaticamente dal titolo.
-        </div>
-      </td></tr>
+      <tr><td bgcolor="{inchiostro}" style="background:{inchiostro};padding:32px;{didascalia}color:#c6c6c6;">
+          {nota_nascoste}{totale_trovate} offerte monitorate · Fonti: {esc(testo_fonti)} ({esc(PAESI_TESTO)})<br>
+          Le etichette (livello e area) sono dedotte automaticamente dal titolo.</td></tr>
     </table>
+    <!--[if mso]></td></tr></table><![endif]-->
   </td></tr>
 </table>
 </body></html>""", totale

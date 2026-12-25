@@ -242,9 +242,9 @@ class TestNttData(unittest.TestCase):
 
 
 class TestNuoviPaesi(unittest.TestCase):
-    def test_colori_e_nomi(self):
-        self.assertEqual(jn.colore_marchio("Accenture Irlanda"), jn.BRAND_COLORS["Accenture"][0])
-        self.assertEqual(jn.colore_marchio("EY Irlanda"), jn.BRAND_COLORS["EY"][0])
+    def test_nomi_e_paesi(self):
+        self.assertEqual(jn._paese("Accenture Irlanda"), "Irlanda")
+        self.assertEqual(jn._paese("Bip"), "Italia")
         self.assertEqual(jn._azienda("NTT DATA Irlanda"), "NTT DATA")
         self.assertEqual(jn._azienda("Digital360"), "Digital360")
 
@@ -558,6 +558,17 @@ class TestTesti(unittest.TestCase):
         html, _ = jn.genera_html({"Bip": [{"titolo": "Stage", "url": "https://b/1"}]}, 10)
         self.assertIn("1 nuova offerta: Bip 1", html)
         self.assertNotIn("1 nuove", html)
+
+    def test_sommario_per_paese_e_sede_senza_societa(self):
+        html, _ = jn.genera_html({
+            "EY Italia": [{"titolo": "Analista", "url": "https://e/1", "location": "EY Italia · Roma"}],
+            "EY Belgio": [{"titolo": "Analyst", "url": "https://e/2", "location": "EY Belgio"}]}, 10)
+        for paese, ancora in (("Italia", "f-ey-italia"), ("Belgio", "f-ey-belgio")):
+            self.assertIn(f">{paese}</td>", html)
+            self.assertIn(f'href="#{ancora}"', html)
+            self.assertIn(f'id="{ancora}"', html)
+        self.assertIn(">Roma</div>", html)
+        self.assertNotIn("EY Italia · Roma", html)
 
 
 class TestFiltroPersonale(unittest.TestCase):
