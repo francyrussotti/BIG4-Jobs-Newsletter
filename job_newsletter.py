@@ -1538,12 +1538,20 @@ def _accenture_post(body, headers):
     """POST Workday con retry/backoff sui 429, sui 5xx e sugli errori di rete
     (attese più lunghe della sessione generica: il rate limit di Workday è
     severo). Ritorna il JSON o None."""
-    # Il blocco 429 di Workday dura fino a qualche minuto: attese crescenti
-    # fino a ~4 minuti in tutto prima di arrendersi (e passare al browser).
+    # Un 429 blocca le richieste dirette ma di solito non il browser: al primo si
+    # passa subito al browser, anche per i paesi successivi. Prima si aspettavano
+    # quasi 4 minuti per ognuno dei 4 paesi (26/12/2026: 16 minuti su 26).
+    # Senza browser restano le attese crescenti, fino a ~4 minuti in tutto.
+    if ACCENTURE_API in _WORKDAY_BLOCCATI:
+        return None
     for attesa in (0, 10, 30, 60, 120):
         time.sleep(attesa)
         try:
             r = requests.post(ACCENTURE_API, headers=headers, json=body, timeout=20)
+            if r.status_code == 429 and PLAYWRIGHT_OK:
+                print("    ⚠️  Accenture HTTP 429: d'ora in poi uso il browser")
+                _WORKDAY_BLOCCATI.add(ACCENTURE_API)
+                return None
             if r.status_code == 429 or r.status_code >= 500:
                 print(f"    ⚠️  Accenture HTTP {r.status_code}, riprovo...")
                 continue
