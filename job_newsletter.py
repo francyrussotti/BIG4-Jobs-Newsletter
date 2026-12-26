@@ -158,7 +158,7 @@ _MESI_ABBR = {"gen": 1, "feb": 2, "mar": 3, "apr": 4, "mag": 5, "giu": 6, "lug":
 
 def _eta_giorni(data):
     """Età in giorni di un'offerta a partire dal campo "data" delle varie fonti:
-    ISO "2026-09-30" (PwC Italia, Bip, EY), "2 ott 2026" (KPMG),
+    ISO "2026-09-30" (PwC Italia, Bip, EY), "2 ott 2026" (KPMG), "Dec 23, 2026" (Capgemini),
     "Offerta pubblicata 9 giorni fa" / "ieri" / "oggi" (Accenture).
     Ritorna None se la data manca o non è riconoscibile (→ l'offerta si mostra)."""
     t = (data or "").strip().lower()
@@ -172,6 +172,9 @@ def _eta_giorni(data):
         m = re.match(r"(\d{1,2})[ /.-]([a-z]{3})[a-z]*\.?[ /.-](\d{4})", t)
         if m and m[2] in _MESI_ABBR:
             return (oggi - datetime(int(m[3]), _MESI_ABBR[m[2]], int(m[1])).date()).days
+        m = re.match(r"([a-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})", t)
+        if m and m[1] in _MESI_ABBR:
+            return (oggi - datetime(int(m[3]), _MESI_ABBR[m[1]], int(m[2])).date()).days
         m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{2,4})", t)
         if m:
             anno = int(m[3]) + (2000 if len(m[3]) == 2 else 0)
@@ -1538,12 +1541,20 @@ def _accenture_post(body, headers):
     """POST Workday con retry/backoff sui 429, sui 5xx e sugli errori di rete
     (attese più lunghe della sessione generica: il rate limit di Workday è
     severo). Ritorna il JSON o None."""
-    # Il blocco 429 di Workday dura fino a qualche minuto: attese crescenti
-    # fino a ~4 minuti in tutto prima di arrendersi (e passare al browser).
+    # Un 429 blocca le richieste dirette ma di solito non il browser: al primo si
+    # passa subito al browser, anche per i paesi successivi. Prima si aspettavano
+    # quasi 4 minuti per ognuno dei 4 paesi (26/12/2026: 16 minuti su 26).
+    # Senza browser restano le attese crescenti, fino a ~4 minuti in tutto.
+    if ACCENTURE_API in _WORKDAY_BLOCCATI:
+        return None
     for attesa in (0, 10, 30, 60, 120):
         time.sleep(attesa)
         try:
             r = requests.post(ACCENTURE_API, headers=headers, json=body, timeout=20)
+            if r.status_code == 429 and PLAYWRIGHT_OK:
+                print("    ⚠️  Accenture HTTP 429: d'ora in poi uso il browser")
+                _WORKDAY_BLOCCATI.add(ACCENTURE_API)
+                return None
             if r.status_code == 429 or r.status_code >= 500:
                 print(f"    ⚠️  Accenture HTTP {r.status_code}, riprovo...")
                 continue

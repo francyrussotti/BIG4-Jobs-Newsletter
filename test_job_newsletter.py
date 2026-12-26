@@ -184,6 +184,13 @@ class TestDate(unittest.TestCase):
         self.assertIsNone(jn._eta_giorni(""))
         self.assertIsNone(jn._eta_giorni("2026-02-31"))   # data impossibile
 
+    def test_data_inglese_con_il_mese_davanti(self):
+        """Capgemini, dicembre 2026: "Dec 23, 2026" non era riconosciuta."""
+        self.assertEqual(jn._eta_giorni("Dec 23, 2026"), jn._eta_giorni("2026-12-23"))
+        self.assertIsNotNone(jn._eta_giorni("Dec 23, 2026"))
+        self.assertEqual(jn._eta_giorni("September 5, 2026"), jn._eta_giorni("2026-09-05"))
+        self.assertIsNone(jn._eta_giorni("Feb 31, 2026"))
+
 
 class TestRecuperoUnaTantum(unittest.TestCase):
     def test_offerte_ey_da_recuperare(self):
@@ -493,6 +500,25 @@ class TestRisposteStrane(unittest.TestCase):
         self.assertEqual(len(out), 37)
         self.assertEqual(jn.COPERTURA["Accenture Italia"], (40, 40))
         browser.assert_not_called()
+
+    def test_accenture_429_passa_subito_al_browser_per_tutti_i_paesi(self):
+        self.addCleanup(jn._WORKDAY_BLOCCATI.discard, jn.ACCENTURE_API)
+        dal_browser = [{"title": "Analyst", "externalPath": "/job/1"}]
+        with mock.patch.object(jn.requests, "post", return_value=mock.Mock(status_code=429)) as post, \
+             mock.patch.object(jn, "PLAYWRIGHT_OK", True), \
+             mock.patch.object(jn, "_accenture_playwright", return_value=dal_browser) as browser, \
+             mock.patch.object(jn.time, "sleep"):
+            trovate = [jn.scrape_accenture(p) for p in ("Italia", "Belgio")]
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(browser.call_count, 2)
+        self.assertEqual([len(t) for t in trovate], [1, 1])
+
+    def test_accenture_429_senza_browser_riprova(self):
+        with mock.patch.object(jn.requests, "post", return_value=mock.Mock(status_code=429)) as post, \
+             mock.patch.object(jn, "PLAYWRIGHT_OK", False), mock.patch.object(jn.time, "sleep"):
+            self.assertEqual(jn.scrape_accenture("Italia"), [])
+        self.assertEqual(post.call_count, 5)
+        self.assertNotIn(jn.ACCENTURE_API, jn._WORKDAY_BLOCCATI)
 
     def test_bip_risposta_non_json(self):
         with mock.patch.object(jn, "http_get", return_value=FintaRisposta("<html>")):
