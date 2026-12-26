@@ -184,6 +184,13 @@ class TestDate(unittest.TestCase):
         self.assertIsNone(jn._eta_giorni(""))
         self.assertIsNone(jn._eta_giorni("2026-02-31"))   # data impossibile
 
+    def test_data_inglese_con_il_mese_davanti(self):
+        """Capgemini, dicembre 2026: "Dec 23, 2026" non era riconosciuta."""
+        self.assertEqual(jn._eta_giorni("Dec 23, 2026"), jn._eta_giorni("2026-12-23"))
+        self.assertIsNotNone(jn._eta_giorni("Dec 23, 2026"))
+        self.assertEqual(jn._eta_giorni("September 5, 2026"), jn._eta_giorni("2026-09-05"))
+        self.assertIsNone(jn._eta_giorni("Feb 31, 2026"))
+
 
 class TestRecuperoUnaTantum(unittest.TestCase):
     def test_offerte_ey_da_recuperare(self):

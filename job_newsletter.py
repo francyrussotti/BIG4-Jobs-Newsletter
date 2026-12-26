@@ -158,7 +158,7 @@ _MESI_ABBR = {"gen": 1, "feb": 2, "mar": 3, "apr": 4, "mag": 5, "giu": 6, "lug":
 
 def _eta_giorni(data):
     """Età in giorni di un'offerta a partire dal campo "data" delle varie fonti:
-    ISO "2026-09-30" (PwC Italia, Bip, EY), "2 ott 2026" (KPMG),
+    ISO "2026-09-30" (PwC Italia, Bip, EY), "2 ott 2026" (KPMG), "Dec 23, 2026" (Capgemini),
     "Offerta pubblicata 9 giorni fa" / "ieri" / "oggi" (Accenture).
     Ritorna None se la data manca o non è riconoscibile (→ l'offerta si mostra)."""
     t = (data or "").strip().lower()
@@ -172,6 +172,9 @@ def _eta_giorni(data):
         m = re.match(r"(\d{1,2})[ /.-]([a-z]{3})[a-z]*\.?[ /.-](\d{4})", t)
         if m and m[2] in _MESI_ABBR:
             return (oggi - datetime(int(m[3]), _MESI_ABBR[m[2]], int(m[1])).date()).days
+        m = re.match(r"([a-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})", t)
+        if m and m[1] in _MESI_ABBR:
+            return (oggi - datetime(int(m[3]), _MESI_ABBR[m[1]], int(m[2])).date()).days
         m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{2,4})", t)
         if m:
             anno = int(m[3]) + (2000 if len(m[3]) == 2 else 0)
